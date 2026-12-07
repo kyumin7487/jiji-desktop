@@ -1,6 +1,4 @@
-# Jiji Desktop v0.2.6 — Calendar Click
-
-v0.2.5 전용 업데이트. 달력/시계 파일만 교체합니다. EventKit 앱, 캘린더 데이터, 날씨, 할 일, 위치와 스마트 가이드는 변경하지 않습니다.
+# Jiji Desktop Calendar
 
 ## 설치
 압축 해제 후 `cd ~/Downloads/jiji-desktop-v0.2.6` 및 `bash install.sh`.
