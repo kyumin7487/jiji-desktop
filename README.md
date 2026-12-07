@@ -1,9 +1,41 @@
-# Jiji Desktop v0.1.0
-1. Open Übersicht. In its menu bar menu choose Open Widgets Folder.
-2. Copy Jiji.widget (not the enclosing folder) into that folder.
-3. Choose Refresh All Widgets if necessary. Hide the default widget from the menu.
-4. To enable shortcuts, configure the interaction shortcut in Übersicht preferences and grant Accessibility only if required. Hold the configured key while clicking.
+# Jiji Desktop v0.2.4 — Twilight Edition · Smart Guides
 
-Widgets: live local clock/month calendar; Jinju approximate city-center forecast from Open-Meteo (15 min, no API key, non-commercial personal use); weather illustration changes for rain/snow/day/night; shortcuts to Calendar, Reminders, Notes and VS Code (if installed). No access to personal calendar or reminder contents in this version. Original wallpaper is unchanged. All art is inline SVG, no external image dependencies.
+macOS Übersicht 위젯 4개 파일과 위치 편집 모듈. 설치 시 기존 위젯 폴더를 백업하고 전체 소스를 교체합니다. 배경화면과 저장 데이터는 수정하지 않습니다.
 
-Layout: right:110px, width:320px. Adjust right/top values in each JSX file if needed. To uninstall, remove only Jiji.widget. Not tested on macOS in this environment.
+## 설치
+ZIP을 풀고 터미널에서 `cd ~/Downloads/jiji-desktop-v0.2.4` 후 `bash install.sh` 실행. 다른 폴더에 압축을 풀었으면 터미널에 `bash ` 입력 후 Finder의 install.sh를 끌어다 놓고 실행해도 됩니다.
+
+클릭하려면 Übersicht 메뉴의 Preferences에서 Interaction Shortcut을 지정하고, 시스템 설정 > 개인정보 보호 및 보안 > 손쉬운 사용에서 Übersicht 권한을 허용한 뒤 지정한 키를 누른 상태에서 위젯을 클릭하세요. (공식 README: https://github.com/felixhageloh/uebersicht#running-shell-commands)
+
+## 기능
+- 월간 달력과 아날로그 시계: 로컬 날짜/시간, 1초 갱신. 달력 제목 클릭 시 Calendar 실행.
+- 오늘: + 버튼으로 할 일 추가, 체크 및 삭제. 최대 30개, 3개씩 페이지 전환. 로컬 JSON에 저장. 자동 초기화 없음. Apple 캘린더/미리 알림과 직접 동기화하지 않음.
+- 지역 선택형 날씨: Open-Meteo 무료 개인용 API, 15분 갱신. 현재와 다음 5개 시간대. 인터넷 필요. 제공 데이터에 따라 달라짐.
+- 바로가기: 캘린더, 메모, 미리 알림, 데스크탑 폴더. 업무 폴더를 변경하려면 04-shortcuts.jsx의 links 마지막 명령 경로 수정.
+- 작은 마을 및 마녀 실루엣은 코드로 제작한 장식으로, 영화 원본 스틸컷이 아님.
+
+## 배경화면 (선택)
+공식 영화 스틸컷: https://www.ghibli.jp/works/majo/#frame
+스튜디오 지브리의 이용 안내: https://www.ghibli.jp/info/013344/ (상식적인 범위 내 사용)
+원하는 장면을 저장하고 Finder에서 사진 우클릭 > 데스크탑 사진 설정. 원본의 해상도 및 가로세로 비율에 따라 화면이 잘릴 수 있습니다. 설치 프로그램은 사진을 자동으로 변경하거나 다운로드하지 않습니다.
+
+## 위치
+각 JSX의 className에 width:320px; right:110px; 및 top 값이 있습니다. 사용자의 이전 설치 위치를 유지했습니다. 화면 높이가 작으면 일부 가려질 수 있으므로 조정하세요. macOS에서 실행 및 클릭 검증은 필요합니다.
+
+## v0.2.2 지역 변경
+날씨 카드의 도시명 옆 화살표 클릭 → 진주/창원/사천/서울/부산/제주 또는 다른 도시 검색 → 결과 선택. 검색은 macOS 입력 대화상자를 사용합니다. 한글/영문 도시명은 Open-Meteo 검색 API가 지원하는 범위에서 가능하며, 검색 결과의 지역과 국가를 확인하세요. 선택 좌표와 이름은 `~/Library/Application Support/Übersicht/Jiji-data/weather-location.json`에 저장되고, 지역 변경 즉시 날씨를 갱신합니다. GPS 추적은 하지 않습니다. 해외 지역은 해당 도시의 현지 시간대로 표시합니다. 기존 할 일 데이터 및 나머지 위젯은 건드리지 않습니다.
+
+## v0.2.3 — 위치 편집
+- 바로가기 카드 오른쪽 위 `배치 편집` 클릭 → 각 카드에 점선 표시 → 원하는 곳으로 드래그 → `완료` 클릭 (또는 Escape).
+- Übersicht가 클릭을 전달하도록 Preferences > Interaction Shortcut 지정 및 손쉬운 사용 권한을 허용하세요. 지정한 키를 누른 채 드래그하고, 마우스를 먼저 놓은 뒤 키를 떼세요.
+- 달력, 시계, 오늘, 날씨, 바로가기 각각 독립 이동. 마우스를 놓으면 위치를 로컬 `Jiji-data/layout-<id>.json`에 저장합니다. 재시작 시 복원. 화면 크기가 달라지면 저장 위치를 화면 범위 내로 보정합니다. 모니터별 별도 레이아웃은 지원하지 않습니다.
+- 편집 모드에서 `초기화`는 해당 카드만, 바로가기의 `전체 위치 초기화`는 현재 표시되는 카드 전체를 원래 위치로 돌립니다. 버튼이 화면 밖에 있을 경우 터미널에서 `bash reset-layout.sh`를 실행하면 모든 카드의 위치만 초기화합니다.
+- 기존 v0.2.2의 도시 검색/저장, 할 일 저장, 디자인을 유지합니다. 설치 스크립트는 기존 Jiji.widget 폴더를 백업하고 교체하며 배경화면 및 Jiji-data는 수정하지 않습니다.
+- 별도 패키지 설치나 API 키가 필요하지 않습니다. macOS에서의 실제 포인터 이벤트 및 손쉬운 사용 권한 동작은 설치 후 확인해야 합니다.
+
+## v0.2.4 — 스마트 정렬 가이드
+- 배치 편집에서 드래그하면 다른 위젯의 왼쪽/오른쪽/상단/하단과 가로·세로 중심에 가까워질 때 7 CSS px 범위에서 스냅합니다.
+- 정렬된 좌표에는 분홍색 가이드라인이 표시되고, 화면 중앙 및 화면 가장자리 8px 여백에도 정렬할 수 있습니다.
+- 가이드는 드래그 중에만 표시되며 클릭을 가로채지 않습니다. 마우스를 놓거나 편집을 종료하면 사라지고 스냅된 최종 위치가 저장됩니다.
+- 기존 위치 JSON, 날씨 설정, 할 일 및 배경화면은 유지됩니다. 배포 파일 중 실제 변경된 위젯 코드는 lib/layout.jsx뿐입니다. 설치는 전체 소스를 교체하므로 직접 수정한 JSX가 있다면 설치 전 생성된 백업을 확인하세요.
+- 같은 화면 내부에서만 정렬합니다. 모니터 간 이동이나 동일 간격 표시 기능은 포함하지 않습니다. 실제 macOS Übersicht 마우스 이벤트 검증은 필요합니다.
