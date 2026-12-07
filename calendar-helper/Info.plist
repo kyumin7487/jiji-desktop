@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.jijidesktop.calendarhelper</string>
+<key>CFBundleName</key><string>Jiji Calendar</string>
+<key>CFBundleDisplayName</key><string>Jiji Calendar</string>
+<key>CFBundleExecutable</key><string>JijiCalendar</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.2.5</string>
+<key>LSMinimumSystemVersion</key><string>14.0</string>
+<key>LSUIElement</key><true/>
+<key>NSCalendarsFullAccessUsageDescription</key><string>Jiji Desktop 달력의 일정이 있는 날짜에 점을 표시하기 위해 캘린더를 읽습니다. 일정 내용은 외부로 전송하지 않습니다.</string>
+<key>NSCalendarsUsageDescription</key><string>일정이 있는 날짜를 표시합니다.</string>
+</dict></plist>
