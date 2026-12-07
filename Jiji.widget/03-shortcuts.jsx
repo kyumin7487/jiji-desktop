@@ -1,6 +1,0 @@
-import { run } from 'uebersicht';
-export const refreshFrequency=false;
-export const className=`top:378px;right:110px;width:320px;font-family:-apple-system,BlinkMacSystemFont,sans-serif;color:#49394b;
-.card{padding:14px;border:1px solid #ffffff50;border-radius:20px;background:linear-gradient(145deg,#e3b7bc,#c9a7bc);box-shadow:0 5px 18px #10182c40;}.title{font-size:11px;font-weight:700;letter-spacing:1px;margin-bottom:12px;}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;}button{border:0;border-radius:12px;background:#ffffff40;color:#49394b;font:inherit;font-size:10px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:8px 2px;cursor:pointer;}button:hover{background:#ffffff80;}.glyph{font-size:22px;line-height:24px;}`;
-const apps=[['▦','캘린더','/usr/bin/open -a Calendar'],['✓','미리 알림','/usr/bin/open -a Reminders'],['✎','메모','/usr/bin/open -a Notes'],['⌘','개발','/usr/bin/open -a "Visual Studio Code"']];
-export const render=()=> <div className="card"><div className="title">KIKI'S WORKSPACE · 바로가기</div><div className="grid">{apps.map(([g,label,cmd])=><button key={label} onClick={()=>run(cmd).catch(e=>console.error(e))}><span className="glyph">{g}</span>{label}</button>)}</div></div>;
