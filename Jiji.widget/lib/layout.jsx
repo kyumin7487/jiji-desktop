@@ -2,7 +2,7 @@ import { run } from 'uebersicht';
 import { readPreferences, preferencesEvent, filters } from './preferences.js';
 
 const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
-const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus','system'];
+const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus','system','music'];
 const modeEvent='jiji-layout-mode-v023';
 const resetEvent='jiji-layout-reset-v023';
 const mode=()=>document.documentElement.getAttribute('data-jiji-layout-edit')==='1';
