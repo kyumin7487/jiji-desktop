@@ -2,7 +2,7 @@ import { run } from 'uebersicht';
 import { readPreferences, preferencesEvent, filters } from './preferences.js';
 
 const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
-const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus'];
+const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus','system'];
 const modeEvent='jiji-layout-mode-v023';
 const resetEvent='jiji-layout-reset-v023';
 const mode=()=>document.documentElement.getAttribute('data-jiji-layout-edit')==='1';
@@ -19,6 +19,7 @@ export const clampPosition=(p,base,vw,vh)=>({
  x:Math.round(limit(p.x,8-base.left,vw-8-base.width-base.left)),
  y:Math.round(limit(p.y,8-base.top,vh-8-base.height-base.top))
 });
+
 export const SNAP_DISTANCE=7;
 const GUIDE_ID='jiji-smart-guides-v024';
 const anchors=(r,axis)=>axis==='x'?[r.left,r.left+r.width/2,r.left+r.width]:[r.top,r.top+r.height/2,r.top+r.height];
@@ -68,6 +69,7 @@ const showGuides=guides=>{
   overlay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
   document.body.appendChild(overlay);
  }
+
  while(overlay.firstChild)overlay.removeChild(overlay.firstChild);
  guides.forEach(g=>{
   const line=document.createElement('div');

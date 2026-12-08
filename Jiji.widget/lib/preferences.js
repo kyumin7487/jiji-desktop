@@ -1,5 +1,5 @@
 import { run } from 'uebersicht';
-export const widgetNames={calendar:'달력',clock:'시계',today:'오늘의 배달 목록',weather:'날씨',shortcuts:'바로가기',next:'다음 일정',dday:'D-Day',focus:'집중 타이머'};
+export const widgetNames={calendar:'달력',clock:'시계',today:'오늘의 배달 목록',weather:'날씨',shortcuts:'바로가기',next:'다음 일정',dday:'D-Day',focus:'집중 타이머',system:'시스템 모니터'};
 export const themeNames={original:'Twilight · 기본',rose:'Rose · 장미빛',forest:'Forest · 숲',ocean:'Ocean · 바다',paper:'Paper · 차분한 색감'};
 export const filters={original:'none',rose:'hue-rotate(325deg) saturate(0.88)',forest:'hue-rotate(285deg) saturate(0.68)',ocean:'hue-rotate(15deg) saturate(0.85)',paper:'saturate(0.38) sepia(0.22)'};
 export const defaultLinks=[{label:'캘린더',type:'app',target:'Calendar'},{label:'메모하기',type:'app',target:'Notes'},{label:'미리 알림',type:'app',target:'Reminders'},{label:'업무 폴더',type:'folder',target:'~/Desktop'}];
