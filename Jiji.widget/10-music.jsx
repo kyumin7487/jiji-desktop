@@ -1,3 +1,4 @@
+import { publishSignal } from './lib/companion-data.js';
 import { run } from 'uebersicht';
 import { Movable,makeLayout,layoutCSS } from './lib/layout.jsx';
 import { readPreferences } from './lib/preferences.js';
@@ -30,8 +31,8 @@ const requestCover=(p,dispatch)=>{
 const poll=async dispatch=>{
  if(polling||acting||!readPreferences().widgets.music.visible)return;
  polling=true;
- try{const sample=normalizeSample(await run(query));const p=choosePlayer(sample,mode,last);if(hasTrack(p))last=p.source;dispatch({type:'sample',sample});requestCover(p,dispatch);}
- catch(e){dispatch({type:'error'});}finally{polling=false;}
+ try{const sample=normalizeSample(await run(query));publishSignal('music',{active:sample.players.some(p=>p.status==='playing'),at:Date.now()});const p=choosePlayer(sample,mode,last);if(hasTrack(p))last=p.source;dispatch({type:'sample',sample});requestCover(p,dispatch);}
+ catch(e){publishSignal('music',null);dispatch({type:'error'});}finally{polling=false;}
 };
 export const command=dispatch=>poll(dispatch);
 const control=async(p,action,dispatch)=>{

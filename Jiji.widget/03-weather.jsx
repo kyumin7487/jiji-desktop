@@ -1,5 +1,7 @@
+import { publishSignal } from './lib/companion-data.js';
 import { Movable, makeLayout, layoutCSS, setEditMode } from './lib/layout.jsx';
 import { run } from 'uebersicht';
+// Coordinates are city centers; custom locations use Open-Meteo geocoding.
 const presets=[
  {name:'진주시',latitude:35.18,longitude:128.11,admin:'경상남도'},
  {name:'창원시',latitude:35.228,longitude:128.681,admin:'경상남도'},
@@ -25,7 +27,7 @@ const refresh=async(dispatch,p)=>{
  try{
   const data=parse(await curl(forecast(p)));
   if(!data||!data.current||!data.hourly||!data.daily||!Array.isArray(data.hourly.time))throw Error('invalid forecast');
-  if(id===generation)dispatch({type:'forecast',location:p,data});
+  if(id===generation){publishSignal('weather',{code:data.current.weather_code,at:Date.now()});dispatch({type:'forecast',location:p,data});}
  }catch(e){if(id===generation)dispatch({type:'forecastError',location:p});}
 };
 export const command=async dispatch=>{
@@ -62,7 +64,7 @@ const choose=async(p,dispatch)=>{
  try{
   const clean={name:p.name,latitude:p.latitude,longitude:p.longitude,admin:p.admin||''};
   await run('/bin/mkdir -p '+dir+' && /usr/bin/printf %s '+quote(JSON.stringify(clean))+' > '+file+'.tmp && /bin/mv '+file+'.tmp '+file);
-  selected=clean; changing=false;
+  selected=clean; changing=false; publishSignal('weather',null);
   dispatch({type:'selected',location:clean});
   await refresh(dispatch,clean);
  }catch(e){changing=false;dispatch({type:'notice',notice:'지역 저장 실패. 다시 시도해 주세요.'});if(selected)await refresh(dispatch,selected);}

@@ -1,8 +1,9 @@
 import { run } from 'uebersicht';
+import { currentTheme, themeEvent } from './companion-data.js';
 import { readPreferences, preferencesEvent, filters } from './preferences.js';
 
 const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
-const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus','system','music'];
+const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus','system','music','companion'];
 const modeEvent='jiji-layout-mode-v023';
 const resetEvent='jiji-layout-reset-v023';
 const mode=()=>document.documentElement.getAttribute('data-jiji-layout-edit')==='1';
@@ -69,8 +70,7 @@ const showGuides=guides=>{
   overlay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
   document.body.appendChild(overlay);
  }
-
- while(overlay.firstChild)overlay.removeChild(overlay.firstChild);
+    while(overlay.firstChild)overlay.removeChild(overlay.firstChild);
  guides.forEach(g=>{
   const line=document.createElement('div');
   line.style.cssText='position:absolute;pointer-events:none;background:#ff82c8;box-shadow:0 0 0 0.5px #462747,0 0 4px #ff82c880;';
@@ -106,6 +106,7 @@ export const makeLayout=(id,label)=>{
   const normalStatus=()=>{status.textContent=error?'저장 실패 · 다시 이동해 주세요':label+' · 드래그';};
   const baseRect=()=>{const r=node.getBoundingClientRect();return {left:r.left-shown.x,top:r.top-shown.y,width:r.width,height:r.height};};
   const apply=()=>{
+
    const transform=()=>{node.style.transform='translate('+shown.x+'px,'+shown.y+'px) scale('+scale+')';};
    transform();
    shown=hasSaved||scale!==1?clampPosition(desired,baseRect(),window.innerWidth,window.innerHeight):{x:0,y:0};
@@ -131,11 +132,12 @@ export const makeLayout=(id,label)=>{
    node.classList.toggle('jiji-editing',mode());
    normalStatus();
   };
+  const applyTheme=()=>{if(content){const t=prefs.widgets[id].theme;content.style.filter=filters[t==='auto'?currentTheme():t]||'none';}};
   const preferencesChanged=()=>{
    finish();prefs=readPreferences();const pref=prefs.widgets[id];scale=pref.scale/100;
    node.style.visibility=pref.visible?'':'hidden';node.style.pointerEvents=pref.visible?'':'none';
    node.setAttribute('aria-hidden',pref.visible?'false':'true');
-   if(content){content.style.opacity=String(pref.opacity/100);content.style.filter=filters[pref.theme]||'none';}
+   if(content){content.style.opacity=String(pref.opacity/100);applyTheme();}
    apply();
   };
   const reset=()=>{finish();++version;desired={x:0,y:0};hasSaved=false;apply();save();};
@@ -156,6 +158,7 @@ export const makeLayout=(id,label)=>{
    const raw={x:drag.startX+dx,y:drag.startY+dy};
    const result=prefs.snap?smartPosition(raw,baseRect(),peerRects(node),window.innerWidth,window.innerHeight):{position:clampPosition(raw,baseRect(),window.innerWidth,window.innerHeight),guides:[]};
    desired=result.position;hasSaved=true;apply();showGuides(result.guides);
+
    desired={x:shown.x,y:shown.y};
   };
   const up=e=>{if(drag&&e.pointerId===drag.id)finish();};
@@ -173,6 +176,7 @@ export const makeLayout=(id,label)=>{
   window.addEventListener(modeEvent,editChanged);
   window.addEventListener(resetEvent,reset);
   window.addEventListener(preferencesEvent,preferencesChanged);
+  window.addEventListener(themeEvent,applyTheme);
   editChanged();preferencesChanged();
   const ticket=version;
   load(id).then(p=>{if(alive&&ticket===version&&!drag&&p){desired=p;hasSaved=p.x!==0||p.y!==0;apply();}}).catch(()=>{});
@@ -189,7 +193,9 @@ export const makeLayout=(id,label)=>{
    window.removeEventListener(modeEvent,editChanged);
    window.removeEventListener(resetEvent,reset);
    window.removeEventListener(preferencesEvent,preferencesChanged);
+   window.removeEventListener(themeEvent,applyTheme);
   };
+
   node.jijiReset=reset;
  };
  return {id,label,ref};

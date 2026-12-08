@@ -1,3 +1,4 @@
+import { publishSignal } from './lib/companion-data.js';
 import { Movable, makeLayout, layoutCSS } from './lib/layout.jsx';
 import { run } from 'uebersicht';
 const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
@@ -36,6 +37,7 @@ const stop=(m,now,complete=false)=>{
  const days=m.phase==='focus'?addSegment(m.days,m.started,end,complete):m.days;
  return {...m,days,remaining:m.remaining-spent,started:null};
 };
+// Finish exactly once at the scheduled deadline. The next phase waits for Start.
 export const settle=(m,now)=>{
  if(m.started===null||timeLeft(m,now)>0)return m;
  const done=stop(m,now,true),phase=m.phase==='focus'?'rest':'focus';
@@ -69,7 +71,7 @@ export const updateState=(e,s)=>{
  if(e.type==='close')return {...s,editing:false};
  return s;
 };
-const snapshot=(dispatch,now=Date.now())=>dispatch({type:'snapshot',model,now});
+const snapshot=(dispatch,now=Date.now())=>{publishSignal('focus',{active:model.phase==='focus'&&model.started!==null&&timeLeft(model,now)>0,at:now});dispatch({type:'snapshot',model,now});};
 const persist=dispatch=>{
  const data=JSON.stringify(model),ticket=++saveVersion;dirty=false;
  queue=queue.catch(()=>{}).then(()=>run('/bin/mkdir -p '+dir+' && tmp=$(/usr/bin/mktemp '+dir+'/.focus.XXXXXX) && ( /usr/bin/printf %s '+quote(data)+' > "$tmp" && /bin/mv -f "$tmp" '+file+' || { /bin/rm -f "$tmp"; exit 1; } )')).then(()=>{if(ticket===saveVersion)dispatch({type:'status',error:''});}).catch(()=>{if(ticket===saveVersion){dirty=true;dispatch({type:'status',error:'저장 실패 · 자동 재시도'});}});
