@@ -6,10 +6,12 @@
 <key>CFBundleDisplayName</key><string>Jiji Calendar</string>
 <key>CFBundleExecutable</key><string>JijiCalendar</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>0.2.7</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>0.2.8</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>LSUIElement</key><true/>
 <key>NSCalendarsFullAccessUsageDescription</key><string>Jiji Desktop 달력의 일정 표시 및 오늘의 일정 제목과 시간을 읽습니다. 일정은 외부로 전송하지 않습니다.</string>
 <key>NSCalendarsUsageDescription</key><string>일정이 있는 날짜를 표시합니다.</string>
+<key>NSRemindersFullAccessUsageDescription</key><string>오늘 및 기한이 지난 미리 알림을 Jiji Desktop에 표시합니다. 수정하거나 삭제하지 않습니다.</string>
+<key>NSRemindersUsageDescription</key><string>미리 알림을 읽어 배달 목록에 표시합니다.</string>
 </dict></plist>
