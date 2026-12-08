@@ -1,4 +1,5 @@
 import { run } from 'uebersicht';
+import { readPreferences, preferencesEvent, filters } from './preferences.js';
 
 const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
 const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus'];
@@ -18,7 +19,6 @@ export const clampPosition=(p,base,vw,vh)=>({
  x:Math.round(limit(p.x,8-base.left,vw-8-base.width-base.left)),
  y:Math.round(limit(p.y,8-base.top,vh-8-base.height-base.top))
 });
-
 export const SNAP_DISTANCE=7;
 const GUIDE_ID='jiji-smart-guides-v024';
 const anchors=(r,axis)=>axis==='x'?[r.left,r.left+r.width/2,r.left+r.width]:[r.top,r.top+r.height/2,r.top+r.height];
@@ -58,7 +58,7 @@ export const smartPosition=(raw,base,others,vw,vh)=>{
  }
  return {position,guides};
 };
-const peerRects=node=>Array.from(document.querySelectorAll('.jiji-movable')).filter(n=>n!==node&&n.getClientRects().length>0).map(n=>n.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
+const peerRects=node=>Array.from(document.querySelectorAll('.jiji-movable')).filter(n=>n!==node&&n.getClientRects().length>0&&n.style.visibility!=='hidden').map(n=>n.getBoundingClientRect()).filter(r=>r.width>0&&r.height>0);
 const clearGuides=()=>{const overlay=document.getElementById(GUIDE_ID);if(overlay)overlay.remove();};
 const showGuides=guides=>{
  if(!guides.length){clearGuides();return;}
@@ -68,7 +68,6 @@ const showGuides=guides=>{
   overlay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
   document.body.appendChild(overlay);
  }
-
  while(overlay.firstChild)overlay.removeChild(overlay.firstChild);
  guides.forEach(g=>{
   const line=document.createElement('div');
@@ -98,12 +97,17 @@ export const makeLayout=(id,label)=>{
   if(!layer)return;
   const status=layer.querySelector('.jiji-layout-status');
   const root=node.parentElement.classList.contains('jiji-clock-grid')?node.parentElement.parentElement:node.parentElement;
+  let prefs=readPreferences(),scale=prefs.widgets[id].scale/100;
+  const content=node.querySelector('.jiji-content');
+  node.style.transformOrigin='top left';
   let desired={x:0,y:0},shown={x:0,y:0},hasSaved=false,alive=true,version=0,drag=null,queue=Promise.resolve(),error=false;
   const normalStatus=()=>{status.textContent=error?'저장 실패 · 다시 이동해 주세요':label+' · 드래그';};
   const baseRect=()=>{const r=node.getBoundingClientRect();return {left:r.left-shown.x,top:r.top-shown.y,width:r.width,height:r.height};};
   const apply=()=>{
-   shown=hasSaved?clampPosition(desired,baseRect(),window.innerWidth,window.innerHeight):{x:0,y:0};
-   node.style.transform=shown.x||shown.y?'translate('+shown.x+'px,'+shown.y+'px)':'';
+   const transform=()=>{node.style.transform='translate('+shown.x+'px,'+shown.y+'px) scale('+scale+')';};
+   transform();
+   shown=hasSaved||scale!==1?clampPosition(desired,baseRect(),window.innerWidth,window.innerHeight):{x:0,y:0};
+   transform();
   };
   const save=()=>{
    const snapshot={x:desired.x,y:desired.y};const ticket=++version;
@@ -125,6 +129,13 @@ export const makeLayout=(id,label)=>{
    node.classList.toggle('jiji-editing',mode());
    normalStatus();
   };
+  const preferencesChanged=()=>{
+   finish();prefs=readPreferences();const pref=prefs.widgets[id];scale=pref.scale/100;
+   node.style.visibility=pref.visible?'':'hidden';node.style.pointerEvents=pref.visible?'':'none';
+   node.setAttribute('aria-hidden',pref.visible?'false':'true');
+   if(content){content.style.opacity=String(pref.opacity/100);content.style.filter=filters[pref.theme]||'none';}
+   apply();
+  };
   const reset=()=>{finish();++version;desired={x:0,y:0};hasSaved=false;apply();save();};
   const down=e=>{
    if(!mode()||e.button!==0||drag||e.target.closest('button'))return;
@@ -140,7 +151,8 @@ export const makeLayout=(id,label)=>{
    if(!drag.moved&&Math.abs(dx)+Math.abs(dy)<3)return;
    if(!drag.moved){++version;drag.moved=true;}
    e.preventDefault();
-   const result=smartPosition({x:drag.startX+dx,y:drag.startY+dy},baseRect(),peerRects(node),window.innerWidth,window.innerHeight);
+   const raw={x:drag.startX+dx,y:drag.startY+dy};
+   const result=prefs.snap?smartPosition(raw,baseRect(),peerRects(node),window.innerWidth,window.innerHeight):{position:clampPosition(raw,baseRect(),window.innerWidth,window.innerHeight),guides:[]};
    desired=result.position;hasSaved=true;apply();showGuides(result.guides);
    desired={x:shown.x,y:shown.y};
   };
@@ -158,7 +170,8 @@ export const makeLayout=(id,label)=>{
   window.addEventListener('keydown',key);
   window.addEventListener(modeEvent,editChanged);
   window.addEventListener(resetEvent,reset);
-  editChanged();
+  window.addEventListener(preferencesEvent,preferencesChanged);
+  editChanged();preferencesChanged();
   const ticket=version;
   load(id).then(p=>{if(alive&&ticket===version&&!drag&&p){desired=p;hasSaved=p.x!==0||p.y!==0;apply();}}).catch(()=>{});
   cleanup=()=>{
@@ -173,6 +186,7 @@ export const makeLayout=(id,label)=>{
    window.removeEventListener('keydown',key);
    window.removeEventListener(modeEvent,editChanged);
    window.removeEventListener(resetEvent,reset);
+   window.removeEventListener(preferencesEvent,preferencesChanged);
   };
   node.jijiReset=reset;
  };
