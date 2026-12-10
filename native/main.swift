@@ -21,6 +21,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var visibilityItem: NSMenuItem!
     private var loginItem: NSMenuItem!
     private var warningItem: NSMenuItem!
+    private var presetStatusItem: NSMenuItem!
     private var lastError: String?
     private let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Übersicht", isDirectory: true)
     private var bridgeURL: URL { root.appendingPathComponent("Jiji-data/menu-bridge.json") }
@@ -47,6 +48,28 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "위젯 설정 열기", #selector(settings), symbol: "slider.horizontal.3")
         add(menu, "배치 편집 시작", #selector(edit), symbol: "arrow.up.and.down.and.arrow.left.and.right")
         add(menu, "배치 편집 완료", #selector(done), symbol: "checkmark")
+        menu.addItem(.separator())
+        let presets = NSMenuItem(title: "작업 모드 전환", action: nil, keyEquivalent: "")
+        let presetMenu = NSMenu(); presetMenu.autoenablesItems = false
+        let modes = [("work", "업무"), ("focus", "집중"), ("rest", "휴식"), ("home", "집")]
+        for (key, label) in modes {
+            let row = add(presetMenu, label + " 모드 적용", #selector(applyPreset(_:)))
+            row.representedObject = key
+        }
+        presetMenu.addItem(.separator())
+        let saveItem = NSMenuItem(title: "현재 배치를 저장", action: nil, keyEquivalent: "")
+        let saveMenu = NSMenu(); saveMenu.autoenablesItems = false
+        for (key, label) in modes {
+            let row = add(saveMenu, label + " 모드에 저장…", #selector(savePreset(_:)))
+            row.representedObject = key
+        }
+        saveItem.submenu = saveMenu; presetMenu.addItem(saveItem)
+        add(presetMenu, "전환 직전 배치 복원", #selector(undoPreset), symbol: "arrow.uturn.backward")
+        presetMenu.addItem(.separator())
+        add(presetMenu, "프리셋 파일 위치 열기", #selector(openPresetFolder), symbol: "folder")
+        presets.submenu = presetMenu; menu.addItem(presets)
+        presetStatusItem = NSMenuItem(title: "프리셋 상태", action: nil, keyEquivalent: "")
+        presetStatusItem.isEnabled = false; presetStatusItem.isHidden = true; menu.addItem(presetStatusItem)
         menu.addItem(.separator())
         visibilityItem = add(menu, "바탕화면 설정 버튼 표시", #selector(toggleLauncher))
         loginItem = add(menu, "로그인 시 메뉴바 자동 실행", #selector(toggleLogin))
@@ -105,6 +128,23 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func settings() { send("settings") }
     @objc private func edit() { send("edit") }
     @objc private func done() { send("done") }
+    @objc private func applyPreset(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        send("preset-apply-" + key)
+    }
+    @objc private func savePreset(_ sender: NSMenuItem) {
+        guard let key = sender.representedObject as? String else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert(); a.messageText = sender.title
+        a.informativeText = "현재 저장된 외관과 배치를 이 모드에 덮어씁니다. 일정, 할 일, 바로가기는 포함하지 않습니다."
+        a.addButton(withTitle: "저장"); a.addButton(withTitle: "취소")
+        if a.runModal() == .alertFirstButtonReturn { send("preset-save-" + key) }
+    }
+    @objc private func undoPreset() { send("preset-undo") }
+    @objc private func openPresetFolder() {
+        let url = root.appendingPathComponent("Jiji-data", isDirectory: true)
+        NSWorkspace.shared.open(url)
+    }
     @objc private func toggleLauncher() {
         hideLauncher.toggle()
         UserDefaults.standard.set(hideLauncher, forKey: "hideLauncher")
@@ -113,6 +153,11 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func menuWillOpen(_ menu: NSMenu) {
         visibilityItem.state = hideLauncher ? .off : .on
         warningItem.isHidden = lastError == nil
+        let statusURL = root.appendingPathComponent("Jiji-data/preset-status.json")
+        if let data = try? Data(contentsOf: statusURL), let raw = try? JSONSerialization.jsonObject(with: data), let status = raw as? [String: Any], let message = status["message"] as? String {
+            presetStatusItem.title = ((status["ok"] as? Bool ?? false) ? "✓ " : "⚠ ") + String(message.prefix(80))
+            presetStatusItem.isHidden = false
+        } else { presetStatusItem.isHidden = true }
         if #available(macOS 13.0, *) {
             let status = SMAppService.mainApp.status
             loginItem.state = status == .enabled ? .on : .off

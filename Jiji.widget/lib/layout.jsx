@@ -70,7 +70,8 @@ const showGuides=guides=>{
   overlay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
   document.body.appendChild(overlay);
  }
-    while(overlay.firstChild)overlay.removeChild(overlay.firstChild);
+
+ while(overlay.firstChild)overlay.removeChild(overlay.firstChild);
  guides.forEach(g=>{
   const line=document.createElement('div');
   line.style.cssText='position:absolute;pointer-events:none;background:#ff82c8;box-shadow:0 0 0 0.5px #462747,0 0 4px #ff82c880;';
@@ -106,7 +107,6 @@ export const makeLayout=(id,label)=>{
   const normalStatus=()=>{status.textContent=error?'저장 실패 · 다시 이동해 주세요':label+' · 드래그';};
   const baseRect=()=>{const r=node.getBoundingClientRect();return {left:r.left-shown.x,top:r.top-shown.y,width:r.width,height:r.height};};
   const apply=()=>{
-
    const transform=()=>{node.style.transform='translate('+shown.x+'px,'+shown.y+'px) scale('+scale+')';};
    transform();
    shown=hasSaved||scale!==1?clampPosition(desired,baseRect(),window.innerWidth,window.innerHeight):{x:0,y:0};
@@ -141,6 +141,8 @@ export const makeLayout=(id,label)=>{
    apply();
   };
   const reset=()=>{finish();++version;desired={x:0,y:0};hasSaved=false;apply();save();};
+  const flushPreset=e=>{finish();if(Array.isArray(e.detail))e.detail.push(queue.then(()=>{if(error)throw Error('위치 저장 실패 · 다시 이동해 주세요');}));};
+  const applyPreset=e=>{const p=e.detail&&e.detail[id];if(!valid(p))return;finish();++version;desired={x:p.x,y:p.y};hasSaved=p.x!==0||p.y!==0;apply();normalStatus();};
   const down=e=>{
    if(!mode()||e.button!==0||drag||e.target.closest('button'))return;
    e.preventDefault();e.stopPropagation();clearGuides();
@@ -158,7 +160,6 @@ export const makeLayout=(id,label)=>{
    const raw={x:drag.startX+dx,y:drag.startY+dy};
    const result=prefs.snap?smartPosition(raw,baseRect(),peerRects(node),window.innerWidth,window.innerHeight):{position:clampPosition(raw,baseRect(),window.innerWidth,window.innerHeight),guides:[]};
    desired=result.position;hasSaved=true;apply();showGuides(result.guides);
-
    desired={x:shown.x,y:shown.y};
   };
   const up=e=>{if(drag&&e.pointerId===drag.id)finish();};
@@ -177,6 +178,8 @@ export const makeLayout=(id,label)=>{
   window.addEventListener(resetEvent,reset);
   window.addEventListener(preferencesEvent,preferencesChanged);
   window.addEventListener(themeEvent,applyTheme);
+  window.addEventListener('jiji-layout-flush-v060',flushPreset);
+  window.addEventListener('jiji-layout-preset-v060',applyPreset);
   editChanged();preferencesChanged();
   const ticket=version;
   load(id).then(p=>{if(alive&&ticket===version&&!drag&&p){desired=p;hasSaved=p.x!==0||p.y!==0;apply();}}).catch(()=>{});
@@ -194,8 +197,9 @@ export const makeLayout=(id,label)=>{
    window.removeEventListener(resetEvent,reset);
    window.removeEventListener(preferencesEvent,preferencesChanged);
    window.removeEventListener(themeEvent,applyTheme);
+   window.removeEventListener('jiji-layout-flush-v060',flushPreset);
+   window.removeEventListener('jiji-layout-preset-v060',applyPreset);
   };
-
   node.jijiReset=reset;
  };
  return {id,label,ref};
