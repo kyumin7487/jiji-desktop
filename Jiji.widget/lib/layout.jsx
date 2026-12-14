@@ -2,6 +2,7 @@ import { run } from 'uebersicht';
 import { currentTheme, themeEvent } from './companion-data.js';
 import { readPreferences, preferencesEvent, filters } from './preferences.js';
 
+// Only the layout module writes layout-*.json; tasks and weather stay untouched.
 const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
 const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus','system','music','companion'];
 const modeEvent='jiji-layout-mode-v023';
@@ -14,16 +15,21 @@ export const setEditMode=enabled=>{
 export const resetLayout=()=>{
  window.dispatchEvent(new CustomEvent(resetEvent));
 };
+const SYNC_EVENT='jiji-layout-sync-screen-v081';
+export const syncLayout=()=>{const waits=[];window.dispatchEvent(new CustomEvent(SYNC_EVENT,{detail:waits}));return Promise.all(waits).then(()=>waits.length);};
 const valid=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<=50000&&Math.abs(p.y)<=50000;
 const limit=(value,min,max)=>Math.max(min,Math.min(Math.max(min,max),value));
 export const clampPosition=(p,base,vw,vh)=>({
  x:Math.round(limit(p.x,8-base.left,vw-8-base.width-base.left)),
  y:Math.round(limit(p.y,8-base.top,vh-8-base.height-base.top))
 });
-
+// Smart alignment uses viewport CSS pixels, matching getBoundingClientRect.
 export const SNAP_DISTANCE=7;
 const GUIDE_ID='jiji-smart-guides-v024';
 const anchors=(r,axis)=>axis==='x'?[r.left,r.left+r.width/2,r.left+r.width]:[r.top,r.top+r.height/2,r.top+r.height];
+export const normalizePosition=p=>valid(p)?{x:p.x,y:p.y,...(p.space==='screen'?{space:'screen'}:{})}:null;
+export const screenPosition=(base,offset)=>({x:Math.round(base.left+offset.x),y:Math.round(base.top+offset.y),space:'screen'});
+export const positionOffset=(p,base)=>p.space==='screen'?{x:p.x-base.left,y:p.y-base.top}:{x:p.x,y:p.y};
 const rectAt=(base,p)=>({left:base.left+p.x,top:base.top+p.y,width:base.width,height:base.height});
 const axisTargets=(others,axis,vw,vh)=>{
  const extent=axis==='x'?vw:vh;
@@ -70,7 +76,7 @@ const showGuides=guides=>{
   overlay.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:hidden;';
   document.body.appendChild(overlay);
  }
-
+ // Keep the overlay outside transformed cards; it never intercepts clicks.
  while(overlay.firstChild)overlay.removeChild(overlay.firstChild);
  guides.forEach(g=>{
   const line=document.createElement('div');
@@ -83,13 +89,35 @@ const showGuides=guides=>{
 const fileFor=id=>dir+'/layout-'+id+'.json';
 const quote=s=>"'"+String(s).replace(/'/g,"'\"'\"'")+"'";
 const load=id=>run('/bin/cat '+fileFor(id)+' 2>/dev/null || /bin/echo null').then(raw=>{
- try{const p=JSON.parse(raw);return valid(p)?{x:p.x,y:p.y}:null;}catch(e){return null;}
+ try{const p=JSON.parse(raw);return normalizePosition(p);}catch(e){return null;}
 });
 const persist=(id,p)=>{
  const dest=fileFor(id);
  return run('/bin/mkdir -p '+dir+' && tmp=$(/usr/bin/mktemp '+dir+'/.layout-'+id+'.XXXXXX) && ( /usr/bin/printf %s '+quote(JSON.stringify(p))+' > "$tmp" && /bin/mv -f "$tmp" '+dest+' || { /bin/rm -f "$tmp"; exit 1; } )');
 };
 
+// One batch read per screen. Different widget bundles share this window registry.
+const subscribePositions=(id,subscriber)=>{
+ const key='__jijiLayoutSync081';
+ if(!window[key]){
+  const state={subs:new Map(),busy:false,timer:null};
+  const tick=()=>{
+   if(state.busy||!state.subs.size)return;
+   state.busy=true;
+   const current=Array.from(state.subs.entries()).map(([k,sub])=>[k,sub,sub.ticket()]);
+   const command=current.map(([k])=>'/bin/cat '+fileFor(k)+' 2>/dev/null || /usr/bin/printf null; /usr/bin/printf "\\n"').join('; ');
+   Promise.resolve().then(()=>run(command)).then(raw=>{
+    const rows=String(raw).trim().split('\n');if(rows.length!==current.length)return;
+    current.forEach(([k,sub,t],i)=>{if(state.subs.get(k)!==sub)return;try{const p=normalizePosition(JSON.parse(rows[i]));if(p)sub.receive(p,t);}catch(e){}});
+   }).catch(()=>{}).finally(()=>{state.busy=false;});
+  };
+  state.timer=window.setInterval(tick,2500);window[key]=state;
+ }
+ const state=window[key];state.subs.set(id,subscriber);
+ return ()=>{if(state.subs.get(id)===subscriber)state.subs.delete(id);if(!state.subs.size){window.clearInterval(state.timer);if(window[key]===state)delete window[key];}};
+};
+
+// Stable ref per card: no dependency on React hooks or render-time DOM changes.
 export const makeLayout=(id,label)=>{
  if(ids.indexOf(id)<0)throw Error('Invalid layout id');
  let cleanup=null;
@@ -103,21 +131,23 @@ export const makeLayout=(id,label)=>{
   let prefs=readPreferences(),scale=prefs.widgets[id].scale/100;
   const content=node.querySelector('.jiji-content');
   node.style.transformOrigin='top left';
-  let desired={x:0,y:0},shown={x:0,y:0},hasSaved=false,alive=true,version=0,drag=null,queue=Promise.resolve(),error=false;
+  let desired={x:0,y:0},shown={x:0,y:0},hasSaved=false,alive=true,version=0,drag=null,queue=Promise.resolve(),error=false,pending=0;
   const normalStatus=()=>{status.textContent=error?'저장 실패 · 다시 이동해 주세요':label+' · 드래그';};
   const baseRect=()=>{const r=node.getBoundingClientRect();return {left:r.left-shown.x,top:r.top-shown.y,width:r.width,height:r.height};};
   const apply=()=>{
+   // Measure the scaled rectangle with the previous translation before clamping.
    const transform=()=>{node.style.transform='translate('+shown.x+'px,'+shown.y+'px) scale('+scale+')';};
    transform();
-   shown=hasSaved||scale!==1?clampPosition(desired,baseRect(),window.innerWidth,window.innerHeight):{x:0,y:0};
+   shown=hasSaved||scale!==1?clampPosition(positionOffset(desired,baseRect()),baseRect(),window.innerWidth,window.innerHeight):{x:0,y:0};
    transform();
   };
   const save=()=>{
-   const snapshot={x:desired.x,y:desired.y};const ticket=++version;
+   const snapshot={...desired};const ticket=++version;pending++;
    error=false;status.textContent='위치 저장 중…';
    queue=queue.catch(()=>{}).then(()=>persist(id,snapshot)).then(()=>{
     if(alive&&ticket===version){error=false;normalStatus();}
-   }).catch(()=>{if(alive&&ticket===version){error=true;normalStatus();}});
+   }).catch(()=>{if(alive&&ticket===version){error=true;normalStatus();}}).finally(()=>{pending--;});
+   return queue;
   };
   const finish=()=>{
    if(!drag)return;
@@ -142,7 +172,8 @@ export const makeLayout=(id,label)=>{
   };
   const reset=()=>{finish();++version;desired={x:0,y:0};hasSaved=false;apply();save();};
   const flushPreset=e=>{finish();if(Array.isArray(e.detail))e.detail.push(queue.then(()=>{if(error)throw Error('위치 저장 실패 · 다시 이동해 주세요');}));};
-  const applyPreset=e=>{const p=e.detail&&e.detail[id];if(!valid(p))return;finish();++version;desired={x:p.x,y:p.y};hasSaved=p.x!==0||p.y!==0;apply();normalStatus();};
+  const accept=p=>{desired=normalizePosition(p);hasSaved=desired.space==='screen'||desired.x!==0||desired.y!==0;apply();};
+  const applyPreset=e=>{const p=e.detail&&e.detail[id];if(!valid(p))return;finish();++version;accept(p);normalStatus();};
   const down=e=>{
    if(!mode()||e.button!==0||drag||e.target.closest('button'))return;
    e.preventDefault();e.stopPropagation();clearGuides();
@@ -159,8 +190,9 @@ export const makeLayout=(id,label)=>{
    e.preventDefault();
    const raw={x:drag.startX+dx,y:drag.startY+dy};
    const result=prefs.snap?smartPosition(raw,baseRect(),peerRects(node),window.innerWidth,window.innerHeight):{position:clampPosition(raw,baseRect(),window.innerWidth,window.innerHeight),guides:[]};
-   desired=result.position;hasSaved=true;apply();showGuides(result.guides);
-   desired={x:shown.x,y:shown.y};
+   desired=screenPosition(baseRect(),result.position);hasSaved=true;apply();showGuides(result.guides);
+   // Store the actual top-left position, not the offset from a screen-dependent CSS anchor.
+   desired=screenPosition(baseRect(),shown);
   };
   const up=e=>{if(drag&&e.pointerId===drag.id)finish();};
   const resize=()=>{if(drag)finish();apply();};
@@ -182,9 +214,12 @@ export const makeLayout=(id,label)=>{
   window.addEventListener('jiji-layout-preset-v060',applyPreset);
   editChanged();preferencesChanged();
   const ticket=version;
-  load(id).then(p=>{if(alive&&ticket===version&&!drag&&p){desired=p;hasSaved=p.x!==0||p.y!==0;apply();}}).catch(()=>{});
+  const initial=load(id).then(p=>{if(alive&&ticket===version&&!drag&&p)accept(p);}).catch(()=>{});
+  const captureScreen=e=>{if(!Array.isArray(e.detail)||!prefs.widgets[id].visible)return; e.detail.push(initial.then(()=>{if(!alive)return;finish();desired=screenPosition(baseRect(),shown);hasSaved=true;apply();return save();}).then(()=>{if(error)throw Error(label+' 위치 저장 실패');}));};
+  window.addEventListener(SYNC_EVENT,captureScreen);
+  const unsubscribe=subscribePositions(id,{ticket:()=>pending||drag?-1:version,receive:(p,t)=>{if(!alive||t<0||version!==t||pending||drag||error)return;if(p.x===desired.x&&p.y===desired.y&&p.space===desired.space)return;++version;accept(p);}});
   cleanup=()=>{
-   finish();alive=false;
+   finish();alive=false;unsubscribe();window.removeEventListener(SYNC_EVENT,captureScreen);
    layer.removeEventListener('pointerdown',down);
    layer.removeEventListener('lostpointercapture',up);
    window.removeEventListener('pointermove',move,true);
@@ -200,6 +235,7 @@ export const makeLayout=(id,label)=>{
    window.removeEventListener('jiji-layout-flush-v060',flushPreset);
    window.removeEventListener('jiji-layout-preset-v060',applyPreset);
   };
+  // Only this instance receives an individual reset.
   node.jijiReset=reset;
  };
  return {id,label,ref};

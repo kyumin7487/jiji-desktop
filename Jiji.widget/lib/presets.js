@@ -8,7 +8,7 @@ const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
 const quote=s=>"'"+String(s).replace(/'/g,"'\"'\"'")+"'";
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const read=async f=>JSON.parse(await run('/bin/cat '+dir+'/'+f+' 2>/dev/null || /bin/echo null'));
-const pos=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<=50000&&Math.abs(p.y)<=50000?{x:p.x,y:p.y}:{x:0,y:0};
+const pos=p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<=50000&&Math.abs(p.y)<=50000?{x:p.x,y:p.y,...(p.space==='screen'?{space:'screen'}:{})}:{x:0,y:0};
 export function normalizeSnapshot(s){
  if(!s||!s.widgets||typeof s.widgets!=='object'||!s.layout||typeof s.layout!=='object')throw Error('프리셋 형식이 올바르지 않습니다.');
  const widgets=normalizePreferences({version:1,widgets:s.widgets}).widgets;
