@@ -1,6 +1,8 @@
 import AppKit
 import Foundation
 import ServiceManagement
+import CoreGraphics
+import CryptoKit
 
 struct MenuCommand: Codable {
     let id: String
@@ -30,7 +32,15 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var updateRepoItem: NSMenuItem!
     private var updateResult: [String: Any]?
     private var checkingUpdate = false
-    private var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.7.0" }
+    private var displayStatus: NSMenuItem!
+    private var displayAutoItem: NSMenuItem!
+    private var displaySaveItem: NSMenuItem!
+    private var displayCandidate: String?
+    private var candidateSince = Date.distantPast
+    private var displayAuto: Bool { UserDefaults.standard.bool(forKey: "autoDisplayProfiles") }
+    private var displayArchiveURL: URL { root.appendingPathComponent("Jiji-data/display-profiles.json") }
+
+    private var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.0" }
     private var updateRepo: String { UserDefaults.standard.string(forKey: "updateRepo") ?? "" }
     private var autoCheck: Bool { UserDefaults.standard.object(forKey: "autoCheckUpdates") as? Bool ?? true }
     private var helper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/updater.py") }
@@ -84,6 +94,15 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         presetStatusItem = NSMenuItem(title: "프리셋 상태", action: nil, keyEquivalent: "")
         presetStatusItem.isEnabled = false; presetStatusItem.isHidden = true; menu.addItem(presetStatusItem)
         menu.addItem(.separator())
+        let displays = NSMenuItem(title: "모니터 자동 전환", action: nil, keyEquivalent: "")
+        let displayMenu = NSMenu(); displayMenu.autoenablesItems = false
+        displayStatus = NSMenuItem(title: "화면 확인 중…", action: nil, keyEquivalent: "")
+        displayStatus.isEnabled = false; displayMenu.addItem(displayStatus)
+        displayAutoItem = add(displayMenu, "연결 환경에 따라 자동 전환", #selector(toggleDisplayAuto))
+        displaySaveItem = add(displayMenu, "현재 모니터 배치 저장", #selector(saveDisplay), symbol: "square.and.arrow.down")
+        add(displayMenu, "모니터 프로필 폴더 열기", #selector(openPresetFolder), symbol: "folder")
+        displays.submenu = displayMenu; menu.addItem(displays)
+        menu.addItem(.separator())
         visibilityItem = add(menu, "바탕화면 설정 버튼 표시", #selector(toggleLauncher))
         loginItem = add(menu, "로그인 시 메뉴바 자동 실행", #selector(toggleLogin))
         add(menu, "위젯 폴더 열기", #selector(openFolder), symbol: "folder")
@@ -106,7 +125,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(menu, "Jiji Menu 종료", #selector(quit), key: "q")
         item.menu = menu
         publish()
-        let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.publish() }
+        let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.publish(); self?.observeDisplays() }
         RunLoop.main.add(t, forMode: .common)
         timer = t
         let u = Timer(timeInterval: 21600, repeats: true) { [weak self] _ in
@@ -115,6 +134,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         RunLoop.main.add(u, forMode: .common); updateTimer = u
         refreshUpdateUI()
+        observeDisplays()
         if autoCheck && !updateRepo.isEmpty { checkUpdate() }
     }
 
@@ -185,6 +205,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         publish()
     }
     func menuWillOpen(_ menu: NSMenu) {
+        refreshDisplayUI()
         visibilityItem.state = hideLauncher ? .off : .on
         warningItem.isHidden = lastError == nil
         let statusURL = root.appendingPathComponent("Jiji-data/preset-status.json")
@@ -210,6 +231,82 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             } catch { alert("로그인 실행 설정 실패", "시스템 설정 → 일반 → 로그인 항목에서 Jiji Menu를 직접 추가할 수 있습니다.\n\(error.localizedDescription)") }
         }
+    }
+    private struct DisplayEnvironment {
+        let key: String
+        let mode: String
+        let count: Int
+    }
+    private func environment() -> DisplayEnvironment? {
+        let screens = NSScreen.screens
+        guard !screens.isEmpty else { return nil }
+        var parts: [String] = []
+        var external = false
+        for screen in screens {
+            guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+            let id = CGDirectDisplayID(number.uint32Value)
+            let builtIn = CGDisplayIsBuiltin(id) != 0
+            if !builtIn { external = true }
+            // Prefer stable UUID; some virtual displays may only offer a session ID.
+            let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue()
+            let identity = uuid.map { CFUUIDCreateString(nil, $0) as String } ?? "id-\(id)"
+            let f = screen.frame
+            let dimensions = [f.origin.x,f.origin.y,f.width,f.height,screen.backingScaleFactor].map { String(Int(($0 * 100).rounded())) }.joined(separator: ",")
+            parts.append(identity + ":" + dimensions + ":" + (id == CGMainDisplayID() ? "main" : "secondary"))
+        }
+        let bytes = Data(parts.sorted().joined(separator: "|").utf8)
+        let key = SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+        return DisplayEnvironment(key:key,mode:external ? "work" : "home",count:screens.count)
+    }
+    private func savedDisplayKey() -> String? {
+        guard let data = try? Data(contentsOf: displayArchiveURL), let obj = try? JSONSerialization.jsonObject(with: data) as? [String:Any] else { return nil }
+        return obj["active"] as? String
+    }
+    private func refreshDisplayUI() {
+        displayAutoItem.state = displayAuto ? .on : .off
+        guard let e = environment() else { displayStatus.title = "화면 확인 대기"; displaySaveItem.isEnabled = false; return }
+        displaySaveItem.isEnabled = true
+        let label = e.mode == "work" ? "외부 모니터" : "맥북 단독"
+        displayStatus.title = label + " · \(e.count)개 화면" + (savedDisplayKey() == e.key ? " · 저장됨" : " · 미전환")
+    }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { observeDisplays() }
+    private func observeDisplays() {
+        guard displayStatus != nil else { return }
+        refreshDisplayUI()
+        guard displayAuto, let e = environment() else { displayCandidate = nil; return }
+        if displayCandidate != e.key {
+            displayCandidate = e.key; candidateSince = Date()
+            if let c = command, c.action.hasPrefix("display-switch-"), !c.action.hasSuffix(e.key) { command = nil; publish() }
+            return
+        }
+        guard Date().timeIntervalSince(candidateSince) >= 4, savedDisplayKey() != e.key else { return }
+        // Do not replace an outstanding manual command. An expired/deferred command can retry.
+        if let c = command, now - c.at < 22000 { return }
+        let running = NSWorkspace.shared.runningApplications.contains { $0.localizedName == "Übersicht" || $0.bundleURL?.lastPathComponent == "Übersicht.app" }
+        guard running else { return }
+        send("display-switch-" + e.mode + "-" + e.key)
+    }
+    @objc private func toggleDisplayAuto() {
+        if displayAuto {
+            UserDefaults.standard.set(false, forKey: "autoDisplayProfiles")
+            if command?.action.hasPrefix("display-switch-") == true { command = nil; publish() }
+        } else {
+            guard let e = environment() else { alert("화면을 확인할 수 없습니다.", "모니터 연결이 안정된 뒤 다시 시도하세요."); return }
+            NSApp.activate(ignoringOtherApps: true)
+            let a = NSAlert(); a.messageText = "모니터 자동 전환 켜기"
+            a.informativeText = "현재 저장된 배치를 이 연결 환경의 기준으로 저장합니다. 위젯 설정과 배치 편집을 먼저 완료하세요. 새 외부 모니터 환경은 업무 모드, 새 맥북 단독 환경은 집 모드로 시작합니다."
+            a.addButton(withTitle: "켜기"); a.addButton(withTitle: "취소")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+            guard environment()?.key == e.key else { alert("화면 구성이 바뀌었습니다.", "다시 시도하세요."); return }
+            UserDefaults.standard.set(true, forKey: "autoDisplayProfiles")
+            displayCandidate = e.key; candidateSince = Date()
+            send("display-save-" + e.mode + "-" + e.key)
+        }
+        refreshDisplayUI()
+    }
+    @objc private func saveDisplay() {
+        guard let e = environment() else { return }
+        send("display-save-" + e.mode + "-" + e.key)
     }
     private func refreshUpdateUI() {
         updateAuto.state = autoCheck ? .on : .off
