@@ -9,7 +9,7 @@ export const contextAt=(now,signals)=>{
  const d=new Date(now),h=d.getHours(),season=d.getMonth()<2||d.getMonth()===11?'winter':d.getMonth()<5?'spring':d.getMonth()<8?'summer':'autumn';
  const period=h<6||h>=21?'night':h<10?'morning':h<17?'day':'evening';
  const weather=fresh(signals.weather,now,45*60000)?weatherKind(signals.weather.code):'unknown';
- const focus=!!(fresh(signals.focus,now,10000)&&signals.focus.active===true),music=!!(fresh(signals.music,now,15000)&&signals.music.active===true);
+ const focus=!!(fresh(signals.focus,now,10000)&&signals.focus.active===true),music=!!(fresh(signals.music,now,45000)&&signals.music.active===true);
  const mood=focus?'focus':music?'music':weather==='rain'?'rain':weather==='snow'?'snow':period==='night'?'sleep':period==='morning'?'morning':'idle';
  const theme=weather==='rain'||weather==='snow'?'ocean':period==='night'?'ocean':period==='evening'?'rose':season==='spring'||season==='summer'?'forest':period==='morning'||season==='autumn'?'paper':'original';
  return {period,season,weather,mood,theme};

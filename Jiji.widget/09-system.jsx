@@ -1,15 +1,17 @@
+import { economy,helper } from './lib/performance.js';
 import { run } from 'uebersicht';
 import { Movable,makeLayout,layoutCSS } from './lib/layout.jsx';
 import { readPreferences } from './lib/preferences.js';
 import { parseSample,rates,netKind,rateText,gb,percent } from './lib/system-data.js';
 export const refreshFrequency=8000;
-let busy=false;
+let busy=false,lastAt=0;
 export const initialState={sample:null,rate:{down:null,up:null},error:false};
-export const updateState=(e,s)=>e.type==='sample'?{sample:e.sample,rate:rates(s.error?null:s.sample,e.sample),error:false}:e.type==='error'?{...s,error:true}:s;
+export const updateState=(e,s)=>e.type==='sample'?(s.sample&&s.sample.at===e.sample.at&&!s.error?s:{sample:e.sample,rate:rates(s.error?null:s.sample,e.sample),error:false}):e.type==='error'?{...s,error:true}:s;
 export const command=dispatch=>{
  if(busy||!readPreferences().widgets.system.visible)return;
+ if(economy()&&Date.now()-lastAt<23000)return;lastAt=Date.now();
  busy=true;
- return run('/bin/bash "$HOME/Library/Application Support/Übersicht/widgets/Jiji.widget/lib/system-sample.sh"').then(raw=>{const s=parseSample(raw);if(s.at===null)throw Error('missing sample');dispatch({type:'sample',sample:s});}).catch(()=>dispatch({type:'error'})).finally(()=>{busy=false;});
+ return run(helper+' system '+(economy()?'20':'6')).then(raw=>{const s=parseSample(raw);if(s.at===null)throw Error('missing sample');dispatch({type:'sample',sample:s});}).catch(()=>dispatch({type:'error'})).finally(()=>{busy=false;});
 };
 export const className=`top:max(40px,min(414px,calc(100vh - 300px)));left:32px;width:322px;color:#e9edf5;font-family:-apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;font-size:11px;
  .system-glass{box-sizing:border-box;position:relative;overflow:hidden;border-radius:21px;border:1px solid #b9d1e44d;padding:13px 15px 11px;background:linear-gradient(145deg,#354f68ed,#2a4059ed 58%,#45455fed);box-shadow:0 8px 24px #11234355,inset 0 1px 0 #ffffff25;}
@@ -28,5 +30,5 @@ export const render=(state)=>{
  return <Movable layout={layout}><div className="system-glass"><div className="sys-head"><div><div className="sys-label">JIJI · SYSTEM MONITOR</div><div className="sys-model">{s.model||'Mac 시스템'}</div></div><button className="sys-button" onClick={openMonitor} title="활성 상태 보기 열기">활성 상태 ↗</button></div>
  <Metric name="CPU" n={s.cpu} color="#a9c5e0"/><Metric name="GPU" n={s.gpu} color="#c0b0e0" detail={s.gpu===null?'측정 불가':percent(s.gpu)}/><Metric name="메모리" n={s.mem} color="#c4b6e0" detail={memDetail}/><Metric name="배터리" n={s.battery} color="#b6d8b9" detail={s.battery===null?'—':percent(s.battery)+(powerText[s.power]?' · '+powerText[s.power]:'')}/><Metric name="저장공간" n={s.disk} color="#debba9" detail={diskDetail}/>
  <div className="sys-net"><div className="sys-net-top"><b>네트워크</b><span title="기본 경로 · 인터넷 접속 성공 여부와는 다름">{state.sample?routeName:'확인 중…'}</span></div><div className="sys-ports"><Port name="Wi-Fi" status={state.sample?netKind(s,'wifi'):'확인 중'}/><Port name="LAN" status={state.sample?netKind(s,'lan'):'확인 중'}/></div><div className="sys-rates"><div className="sys-rate"><span>↓ 수신</span>{rateText(r.down)}</div><div className="sys-rate"><span>↑ 송신</span>{rateText(r.up)}</div></div></div>
- <div className="sys-foot"><span title="메모리는 근사치, 저장공간은 데이터 볼륨 사용량">8초 갱신 · 로컬 측정</span><span className={state.error?'sys-stale':''}>{state.error?'측정 실패 · 이전 값':!state.sample?'측정 중…':s.at?new Date(s.at*1000).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'}</span></div></div></Movable>;
+ <div className="sys-foot"><span title="메모리는 근사치, 저장공간은 데이터 볼륨 사용량">{economy()?'24초 갱신 · 절전':'8초 갱신 · 로컬 측정'}</span><span className={state.error?'sys-stale':''}>{state.error?'측정 실패 · 이전 값':!state.sample?'측정 중…':s.at?new Date(s.at*1000).toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—'}</span></div></div></Movable>;
 };

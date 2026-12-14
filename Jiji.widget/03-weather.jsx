@@ -1,3 +1,5 @@
+import { helper,quoteArg,economy } from './lib/performance.js';
+import { readPreferences } from './lib/preferences.js';
 import { publishSignal } from './lib/companion-data.js';
 import { Movable, makeLayout, layoutCSS, setEditMode } from './lib/layout.jsx';
 import { run } from 'uebersicht';
@@ -19,19 +21,21 @@ const valid=p=>p&&typeof p.name==='string'&&p.name.trim()&&p.name.length<=150&&t
 const same=(a,b)=>a&&b&&a.latitude===b.latitude&&a.longitude===b.longitude;
 const forecast=p=>'https://api.open-meteo.com/v1/forecast?latitude='+p.latitude+'&longitude='+p.longitude+'&current=temperature_2m,weather_code,is_day,apparent_temperature&hourly=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=2';
 const curl=url=>run('/usr/bin/curl -fsSL --max-time 15 '+quote(url));
-let selected=null, generation=0, changing=false, searchGeneration=0;
+let selected=null, generation=0, changing=false, searchGeneration=0, lastAt=0, busy=false;
 export const initialState={location:fallback,data:null,picker:false,results:null,searching:false,saving:false,loading:true,notice:'',error:''};
-export const refreshFrequency=900000;
+export const refreshFrequency=60000;
 const refresh=async(dispatch,p)=>{
  const id=++generation;
  try{
-  const data=parse(await curl(forecast(p)));
+  const data=parse(await run(helper+' weather '+quoteArg(p.latitude)+' '+quoteArg(p.longitude)+' '+(economy()?1800:900)));
   if(!data||!data.current||!data.hourly||!data.daily||!Array.isArray(data.hourly.time))throw Error('invalid forecast');
-  if(id===generation){publishSignal('weather',{code:data.current.weather_code,at:Date.now()});dispatch({type:'forecast',location:p,data});}
+  if(id===generation){lastAt=Date.now();publishSignal('weather',{code:data.current.weather_code,at:Date.now()});dispatch({type:'forecast',location:p,data});}
  }catch(e){if(id===generation)dispatch({type:'forecastError',location:p});}
 };
 export const command=async dispatch=>{
- if(changing)return;
+ if(changing||busy||!readPreferences().widgets.weather.visible)return;
+ if(selected&&Date.now()-lastAt<(economy()?1800000:900000))return;
+ busy=true;try{
  if(!selected){
   const id=generation;
   let p=null;
@@ -41,6 +45,7 @@ export const command=async dispatch=>{
   dispatch({type:'location',location:selected});
  }
  if(!changing)await refresh(dispatch,selected);
+ }finally{busy=false;}
 };
 export const updateState=(e,s)=>{
  switch(e.type){
@@ -107,7 +112,7 @@ const renderCard=(s,dispatch)=>{
  const start=h.time.findIndex(t=>t.slice(0,13)===c.time.slice(0,13));
  const indices=Array.from({length:6},(_,i)=>Math.max(0,start)+i).filter(i=>i<h.time.length);
  const fmt=x=>Number.isFinite(x)?Math.round(x)+'°':'—';
- return <div className="glass"><div className="town"/><div className="main"><div>{locationButton}<div className="temp">{fmt(c.temperature_2m)}</div></div><div className="right"><Icon code={c.weather_code} day={c.is_day===1} size={27}/><span>{condition(c.weather_code)}</span><span className="range">최고 {fmt(d.temperature_2m_max[0])} / 최저 {fmt(d.temperature_2m_min[0])}</span></div></div><div className="hours">{indices.map((i,j)=><div key={i} className="hour"><span>{j===0&&start>=0?'지금':Number(h.time[i].slice(11,13))+'시'}</span><Icon code={j===0&&start>=0?c.weather_code:h.weather_code[i]} day={j===0&&start>=0?c.is_day===1:h.is_day?h.is_day[i]===1:Number(h.time[i].slice(11,13))>=6&&Number(h.time[i].slice(11,13))<18}/><span>{fmt(j===0&&start>=0?c.temperature_2m:h.temperature_2m[i])}</span></div>)}</div><div className="source">{s.error?'갱신 실패 · 이전 데이터':'Open-Meteo · 15분 갱신'}</div></div>;
+ return <div className="glass"><div className="town"/><div className="main"><div>{locationButton}<div className="temp">{fmt(c.temperature_2m)}</div></div><div className="right"><Icon code={c.weather_code} day={c.is_day===1} size={27}/><span>{condition(c.weather_code)}</span><span className="range">최고 {fmt(d.temperature_2m_max[0])} / 최저 {fmt(d.temperature_2m_min[0])}</span></div></div><div className="hours">{indices.map((i,j)=><div key={i} className="hour"><span>{j===0&&start>=0?'지금':Number(h.time[i].slice(11,13))+'시'}</span><Icon code={j===0&&start>=0?c.weather_code:h.weather_code[i]} day={j===0&&start>=0?c.is_day===1:h.is_day?h.is_day[i]===1:Number(h.time[i].slice(11,13))>=6&&Number(h.time[i].slice(11,13))<18}/><span>{fmt(j===0&&start>=0?c.temperature_2m:h.temperature_2m[i])}</span></div>)}</div><div className="source">{s.error?'갱신 실패 · 이전 데이터':(economy()?'Open-Meteo · 30분 갱신':'Open-Meteo · 15분 갱신')}</div></div>;
 };
 
 export const render=(state,dispatch)=><Movable layout={layout}>{renderCard(state,dispatch)}</Movable>;

@@ -246,6 +246,7 @@ export const Movable=({layout,children})=><div className="jiji-movable" ref={lay
 export const layoutCSS=`
  .jiji-movable{position:relative;min-width:0;overflow:visible;}
  .jiji-content{position:relative;}
+ .jiji-movable[aria-hidden="true"] *{animation-play-state:paused!important;}
  .jiji-edit-layer{display:none;position:absolute;inset:0;box-sizing:border-box;z-index:50;border:1.5px dashed #e1eaff;border-radius:21px;background:rgba(25,43,77,.44);color:#fff;align-items:center;justify-content:center;flex-direction:column;gap:8px;cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none;text-shadow:0 1px 3px #12233d;}
  .jiji-movable.jiji-editing>.jiji-edit-layer{display:flex;}
  .jiji-movable.jiji-dragging{z-index:100;}
