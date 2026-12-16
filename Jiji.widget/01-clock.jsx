@@ -1,7 +1,7 @@
 import { Movable, makeLayout, layoutCSS, setEditMode } from './lib/layout.jsx';
 import { run } from 'uebersicht';
-const dataRoot='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
-const helper='"$HOME/Library/Application Support/Übersicht/Jiji Calendar.app"';
+const dataRoot='"$HOME/Library/Application Support/Jiji Desktop/Jiji-data"';
+const helper='"$HOME/Library/Application Support/Jiji Desktop/Jiji Calendar.app"';
 let lastRead=0,lastLaunch=0;
 export const initialState={now:Date.now(),calendar:{status:'loading',days:{}}};
 export const command=dispatch=>{
@@ -13,6 +13,7 @@ export const command=dispatch=>{
 };
 export const updateState=(e,s)=>e.type==='tick'?{...s,now:e.now}:e.type==='calendar'?{...s,calendar:e.data}:s;
 const dateKey=(y,m,d)=>[String(y),String(m+1).padStart(2,'0'),String(d).padStart(2,'0')].join('-');
+// Open Calendar at a local date without passing locale-dependent date strings.
 const openCalendarDate=(y,m,d,view='day view')=>{
  if(document.documentElement.getAttribute('data-jiji-layout-edit')==='1')return;
  if(![y,m,d].every(Number.isInteger)||y<1||y>9999||m<0||m>11||d<1||d>31)return;

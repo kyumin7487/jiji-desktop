@@ -2,7 +2,7 @@
 """Local cache and maintenance. No remote diagnostics or arbitrary commands."""
 import datetime, fcntl, hashlib, json, math, os, pathlib, subprocess, sys, tempfile, time
 from contextlib import contextmanager
-ROOT=pathlib.Path.home()/ 'Library/Application Support/Übersicht'
+ROOT=pathlib.Path.home()/ 'Library/Application Support/Jiji Desktop'
 DATA=ROOT/'Jiji-data'; CACHE=DATA/'cache-v090'; BACKUP=ROOT/'Jiji-backups'
 IDS='calendar clock today weather shortcuts next dday focus system music companion'.split()
 NAMES={'preferences.json','presets.json','display-profiles.json','weather-location.json','tasks.json','focus.json','dday.json','economy.txt'}|{'layout-'+x+'.json' for x in IDS}

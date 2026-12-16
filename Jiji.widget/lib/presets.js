@@ -4,7 +4,7 @@ import {setEditMode} from './layout.jsx';
 const ids=Object.keys(widgetNames);
 export const modes={work:'업무',focus:'집중',rest:'휴식',home:'집'};
 const visible={work:['calendar','clock','today','weather','shortcuts','next','system'],focus:['clock','today','focus','next'],rest:['clock','weather','music','companion'],home:['calendar','clock','weather','today','dday','music','companion']};
-const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
+const dir='"$HOME/Library/Application Support/Jiji Desktop/Jiji-data"';
 const quote=s=>"'"+String(s).replace(/'/g,"'\"'\"'")+"'";
 const own=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const read=async f=>JSON.parse(await run('/bin/cat '+dir+'/'+f+' 2>/dev/null || /bin/echo null'));

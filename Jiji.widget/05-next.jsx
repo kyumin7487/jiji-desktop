@@ -1,6 +1,6 @@
 import { Movable, makeLayout, layoutCSS } from './lib/layout.jsx';
 import { run } from 'uebersicht';
-const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
+const dir='"$HOME/Library/Application Support/Jiji Desktop/Jiji-data"';
 const openDate=event=>{if(document.documentElement.getAttribute('data-jiji-layout-edit')==='1')return;const d=new Date(event.start*1000);const script=`var cal=Application("Calendar"); cal.activate(); cal.switchView({to:"day view"}); cal.viewCalendar({at:new Date(${d.getFullYear()},${d.getMonth()},${d.getDate()},12,0,0)});`;return run("/usr/bin/osascript -l JavaScript -e '"+script+"'").catch(()=>run('/usr/bin/open -a Calendar').catch(()=>{}));};
 export const initialState={now:Date.now(),data:{status:'loading',events:[]}};
 let lastRead=0;

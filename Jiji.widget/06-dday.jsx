@@ -1,6 +1,6 @@
 import { Movable, makeLayout, layoutCSS } from './lib/layout.jsx';
 import { run } from 'uebersicht';
-const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
+const dir='"$HOME/Library/Application Support/Jiji Desktop/Jiji-data"';
 const file=dir+'/dday.json';
 const quote=s=>"'"+String(s).replace(/'/g,"'\"'\"'")+"'";
 const pad=n=>String(n).padStart(2,'0');

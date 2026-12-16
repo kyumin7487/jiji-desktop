@@ -4,7 +4,7 @@ import { run } from 'uebersicht';
 import { Movable,makeLayout,layoutCSS } from './lib/layout.jsx';
 import { readPreferences } from './lib/preferences.js';
 import { normalizeSample,choosePlayer,hasTrack,timeText,progress,coverData,sourceNames,sources } from './lib/music-data.js';
-const base='"$HOME/Library/Application Support/Übersicht/widgets/Jiji.widget/lib/';
+const base='"$HOME/Library/Application Support/Jiji Desktop/widgets/Jiji.widget/lib/';
 const query='/usr/bin/osascript -l JavaScript '+base+'music-query.js.txt"';
 const cover='/bin/bash '+base+'music-cover.sh"';
 let polling=false,acting=false,coverBusy=false,coverKey='',coverRetry=0;

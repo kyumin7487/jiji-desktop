@@ -16,6 +16,8 @@ struct Bridge: Codable {
 }
 
 final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private let desktop = DesktopHost()
+    private var interactionItem: NSMenuItem!
     private var item: NSStatusItem!
     private var timer: Timer?
     private var command: MenuCommand?
@@ -40,17 +42,20 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var displayAuto: Bool { UserDefaults.standard.bool(forKey: "autoDisplayProfiles") }
     private var displayArchiveURL: URL { root.appendingPathComponent("Jiji-data/display-profiles.json") }
 
-    private var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0.8.0" }
+    private var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0" }
     private var updateRepo: String { UserDefaults.standard.string(forKey: "updateRepo") ?? "" }
     private var autoCheck: Bool { UserDefaults.standard.object(forKey: "autoCheckUpdates") as? Bool ?? true }
     private var helper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/updater.py") }
 
-    private let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Übersicht", isDirectory: true)
+    private let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Jiji Desktop", isDirectory: true)
     private var bridgeURL: URL { root.appendingPathComponent("Jiji-data/menu-bridge.json") }
     private var now: Double { Date().timeIntervalSince1970 * 1000 }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        do {
+            try NativeBootstrap.prepare(root: root, legacy: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Übersicht"), resources: Bundle.main.resourceURL!, version: currentVersion)
+        } catch { alert("Jiji Desktop 초기 설정 실패", error.localizedDescription); NSApp.terminate(nil); return }
         hideLauncher = UserDefaults.standard.object(forKey: "hideLauncher") as? Bool ?? true
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = catIcon()
@@ -106,14 +111,16 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         visibilityItem = add(menu, "바탕화면 설정 버튼 표시", #selector(toggleLauncher))
         loginItem = add(menu, "로그인 시 메뉴바 자동 실행", #selector(toggleLogin))
         add(menu, "위젯 폴더 열기", #selector(openFolder), symbol: "folder")
-        add(menu, "Übersicht 실행", #selector(openEngine), symbol: "macwindow")
+        interactionItem = add(menu, "위젯 클릭 모드", #selector(toggleInteraction), symbol: "cursorarrow")
+        add(menu, "다른 모니터로 이동", #selector(nextScreen), symbol: "display")
+        add(menu, "위젯 다시 불러오기", #selector(openEngine), symbol: "arrow.clockwise")
         menu.addItem(.separator())
         let updates = NSMenuItem(title: "소프트웨어 업데이트", action: nil, keyEquivalent: "")
         let updateMenu = NSMenu(); updateMenu.autoenablesItems = false
         updateStatus = NSMenuItem(title: "저장소를 등록해 주세요", action: nil, keyEquivalent: "")
         updateStatus.isEnabled = false; updateMenu.addItem(updateStatus)
         add(updateMenu, "업데이트 확인", #selector(manualCheck), symbol: "arrow.clockwise")
-        updateInstall = add(updateMenu, "새 버전 설치…", #selector(installUpdate), symbol: "arrow.down.circle")
+        updateInstall = add(updateMenu, "릴리스에서 다운로드…", #selector(openReleases), symbol: "arrow.down.circle")
         updateInstall.isEnabled = false
         updateMenu.addItem(.separator())
         updateRepoItem = add(updateMenu, "GitHub 저장소 설정…", #selector(configureRepo))
@@ -122,8 +129,9 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(updateMenu, "설치 백업 폴더 열기", #selector(openBackups))
         updates.submenu = updateMenu; menu.addItem(updates)
         menu.addItem(.separator())
-        add(menu, "Jiji Menu 종료", #selector(quit), key: "q")
+        add(menu, "Jiji Desktop 종료", #selector(quit), key: "q")
         item.menu = menu
+        desktop.show()
         publish()
         let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.publish(); self?.observeDisplays() }
         RunLoop.main.add(t, forMode: .common)
@@ -176,12 +184,11 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         command = MenuCommand(id: UUID().uuidString, action: action, at: now)
         publish()
         if let error = lastError { alert("위젯에 연결하지 못했습니다.", error); return }
-        let running = NSWorkspace.shared.runningApplications.contains { $0.localizedName == "Übersicht" || $0.bundleURL?.lastPathComponent == "Übersicht.app" }
-        if !running { launchEngine() }
+        desktop.show()
     }
-    @objc private func settings() { send("settings") }
-    @objc private func edit() { send("edit") }
-    @objc private func done() { send("done") }
+    @objc private func settings() { desktop.setInteraction(true); send("settings") }
+    @objc private func edit() { desktop.setInteraction(true); send("edit") }
+    @objc private func done() { send("done"); desktop.setInteraction(false) }
     @objc private func applyPreset(_ sender: NSMenuItem) {
         guard let key = sender.representedObject as? String else { return }
         send("preset-apply-" + key)
@@ -206,6 +213,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func menuWillOpen(_ menu: NSMenu) {
         refreshDisplayUI()
+        interactionItem.state = desktop.interacting ? .on : .off
         visibilityItem.state = hideLauncher ? .off : .on
         warningItem.isHidden = lastError == nil
         let statusURL = root.appendingPathComponent("Jiji-data/preset-status.json")
@@ -229,7 +237,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     try service.register()
                     if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
                 }
-            } catch { alert("로그인 실행 설정 실패", "시스템 설정 → 일반 → 로그인 항목에서 Jiji Menu를 직접 추가할 수 있습니다.\n\(error.localizedDescription)") }
+            } catch { alert("로그인 실행 설정 실패", "시스템 설정 → 일반 → 로그인 항목에서 Jiji Desktop을 직접 추가할 수 있습니다.\n\(error.localizedDescription)") }
         }
     }
     private struct DisplayEnvironment {
@@ -269,7 +277,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let label = e.mode == "work" ? "외부 모니터" : "맥북 단독"
         displayStatus.title = label + " · \(e.count)개 화면" + (savedDisplayKey() == e.key ? " · 저장됨" : " · 미전환")
     }
-    func applicationDidChangeScreenParameters(_ notification: Notification) { observeDisplays() }
+    func applicationDidChangeScreenParameters(_ notification: Notification) { desktop.screenChanged(); observeDisplays() }
     private func observeDisplays() {
         guard displayStatus != nil else { return }
         refreshDisplayUI()
@@ -282,8 +290,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard Date().timeIntervalSince(candidateSince) >= 4, savedDisplayKey() != e.key else { return }
         // Do not replace an outstanding manual command. An expired/deferred command can retry.
         if let c = command, now - c.at < 22000 { return }
-        let running = NSWorkspace.shared.runningApplications.contains { $0.localizedName == "Übersicht" || $0.bundleURL?.lastPathComponent == "Übersicht.app" }
-        guard running else { return }
+        
         send("display-switch-" + e.mode + "-" + e.key)
     }
     @objc private func toggleDisplayAuto() {
@@ -314,7 +321,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let available = updateResult?["status"] as? String == "available"
         updateInstall.isEnabled = available && !checkingUpdate
         let version = updateResult?["version"] as? String ?? ""
-        updateInstall.title = available ? "v" + version + " 설치…" : "새 버전 설치…"
+        updateInstall.title = available ? "v" + version + " 릴리스 열기…" : "릴리스에서 다운로드…"
         updateStatus.title = checkingUpdate ? "업데이트 확인 중…" : String((updateResult?["message"] as? String ?? (updateRepo.isEmpty ? "저장소를 등록해 주세요" : "v" + currentVersion + " · 확인 대기")).prefix(100))
         item.button?.title = available ? "↑" : ""
         item.button?.toolTip = available ? "Jiji Desktop · 새 버전 v" + version : "Jiji Desktop · 위젯 관리"
@@ -362,27 +369,6 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
     }
-    private func shellQuote(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\"'\"'") + "'" }
-    @objc private func installUpdate() {
-        guard let job = updateResult, job["status"] as? String == "available", job["repo"] as? String == updateRepo, let version = job["version"] as? String else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        let a = NSAlert(); a.messageText = "v" + version + " 업데이트 설치"
-        a.informativeText = "출처: https://github.com/" + updateRepo + "\n파일 무결성과 호환성을 확인하고 기존 위젯 및 데이터를 백업합니다. 신뢰하는 저장소인지 확인하세요. 설치는 터미널에서 진행됩니다."
-        a.addButton(withTitle: "설치"); a.addButton(withTitle: "취소")
-        guard a.runModal() == .alertFirstButtonReturn else { return }
-        do {
-            let folder = root.appendingPathComponent("Jiji-updates/job-" + UUID().uuidString)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-            let script = folder.appendingPathComponent("updater.py"), json = folder.appendingPathComponent("job.json"), command = folder.appendingPathComponent("Install Update.command")
-            try FileManager.default.copyItem(at: helper, to: script)
-            try JSONSerialization.data(withJSONObject: job).write(to: json, options: .atomic)
-            let body = "#!/bin/bash\n/usr/bin/python3 " + shellQuote(script.path) + " install " + shellQuote(json.path) + "\nrc=$?\nprintf '\\n종료 코드: %s\\n' \"$rc\"\nread -r -p 'Enter를 누르면 종료합니다.' _\nexit \"$rc\"\n"
-            try body.write(to: command, atomically: true, encoding: .utf8)
-            try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: command.path)
-            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-a", "Terminal", command.path]; try p.run()
-            updateResult = nil; refreshUpdateUI()
-        } catch { alert("업데이트 시작 실패", error.localizedDescription) }
-    }
     @objc private func openReleases() {
         guard !updateRepo.isEmpty, let url = URL(string: "https://github.com/" + updateRepo + "/releases") else { configureRepo(); return }
         NSWorkspace.shared.open(url)
@@ -392,13 +378,9 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         NSWorkspace.shared.open(folder)
     }
-    private func launchEngine() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-        task.arguments = ["-a", "Übersicht"]
-        do { try task.run() } catch { alert("Übersicht 실행 실패", error.localizedDescription) }
-    }
-    @objc private func openEngine() { launchEngine() }
+    @objc private func toggleInteraction() { desktop.setInteraction(!desktop.interacting) }
+    @objc private func nextScreen() { desktop.nextScreen() }
+    @objc private func openEngine() { desktop.refresh() }
     @objc private func openFolder() {
         let url = root.appendingPathComponent("widgets/Jiji.widget", isDirectory: true)
         if !NSWorkspace.shared.open(url) { alert("위젯 폴더를 열 수 없습니다.", url.path) }

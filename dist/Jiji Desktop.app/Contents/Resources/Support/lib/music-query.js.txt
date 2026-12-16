@@ -1,0 +1,32 @@
+// Executed by macOS osascript -l JavaScript, not by Übersicht.
+ObjC.import("AppKit");
+function run(argv) {
+  var ids = {music:'com.apple.Music',spotify:'com.spotify.client'};
+  function safe(fn, fallback) {try {var v=fn(); return v==null?fallback:v;} catch(e){return fallback;}}
+  function running(key) {return Number($.NSRunningApplication.runningApplicationsWithBundleIdentifier(ids[key]).count)>0;}
+  function sample(key) {
+    try {
+      if(!running(key)) return {source:key,status:'closed'};
+      var app=Application(ids[key]);
+      var state=String(app.playerState());
+      if(state!=='playing' && state!=='paused') return {source:key,status:'idle'};
+      var t=app.currentTrack();
+      var title=safe(function(){return t.name();},'');
+      if(!title) return {source:key,status:'idle'};
+      var duration=safe(function(){return Number(t.duration());},null);
+      if(key==='spotify'&&duration!==null)duration/=1000;
+      return {source:key,status:state,title:String(title),artist:String(safe(function(){return t.artist();},'')),album:String(safe(function(){return t.album();},'')),id:String(safe(function(){return key==='spotify'?t.id():t.persistentID();},'')),duration:duration,position:safe(function(){return Number(app.playerPosition());},null),artwork:key==='spotify'?String(safe(function(){return t.artworkUrl();},'')):''};
+    }catch(e){return {source:key,status:'error',code:Number(e.errorNumber||e.number)||0};}
+  }
+  if(argv[0]==='control'){
+    var key=argv[1],action=argv[2];
+    if(!Object.prototype.hasOwnProperty.call(ids,key)||['playpause','next','previous'].indexOf(action)<0)throw Error('Invalid control');
+    if(!running(key))throw Error('Player is not running');
+    var app=Application(ids[key]);
+    if(action==='playpause')app.playpause();
+    else if(action==='next')app.nextTrack();
+    else app.previousTrack();
+    return 'ok';
+  }
+  return JSON.stringify({at:Date.now(),players:[sample('music'),sample('spotify')]});
+}

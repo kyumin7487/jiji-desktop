@@ -13,7 +13,7 @@ const presets=[
  {name:'제주시',latitude:33.4996,longitude:126.5312,admin:'제주특별자치도'}
 ];
 const fallback=presets[0];
-const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
+const dir='"$HOME/Library/Application Support/Jiji Desktop/Jiji-data"';
 const file=dir+'/weather-location.json';
 const quote=s=>"'"+String(s).replace(/'/g,"'\"'\"'")+"'";
 const parse=s=>{try{return JSON.parse(s)}catch(e){return null;}};

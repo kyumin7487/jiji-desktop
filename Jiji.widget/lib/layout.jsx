@@ -3,7 +3,7 @@ import { currentTheme, themeEvent } from './companion-data.js';
 import { readPreferences, preferencesEvent, filters } from './preferences.js';
 
 // Only the layout module writes layout-*.json; tasks and weather stay untouched.
-const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
+const dir='"$HOME/Library/Application Support/Jiji Desktop/Jiji-data"';
 const ids=['calendar','clock','today','weather','shortcuts','next','dday','focus','system','music','companion'];
 const modeEvent='jiji-layout-mode-v023';
 const resetEvent='jiji-layout-reset-v023';

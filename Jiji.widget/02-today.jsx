@@ -1,6 +1,6 @@
 import { Movable, makeLayout, layoutCSS, setEditMode } from './lib/layout.jsx';
 import { run } from 'uebersicht';
-const dir='"$HOME/Library/Application Support/Übersicht/Jiji-data"';
+const dir='"$HOME/Library/Application Support/Jiji Desktop/Jiji-data"';
 const file=dir+'/tasks.json';
 const quote=s=>"'"+s.replace(/'/g,"'\"'\"'")+"'";
 const read='/bin/cat '+file+' 2>/dev/null || /bin/echo "[]"';

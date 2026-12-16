@@ -8,7 +8,7 @@ umask(0o077)
 let app = NSApplication.shared
 app.setActivationPolicy(.accessory)
 let store = EKEventStore()
-let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Übersicht/Jiji-data", isDirectory: true)
+let root = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Jiji Desktop/Jiji-data", isDirectory: true)
 let cache = root.appendingPathComponent("calendar-days.json")
 let todayCache = root.appendingPathComponent("calendar-today.json")
 let nextCache = root.appendingPathComponent("calendar-next.json")
