@@ -27,7 +27,16 @@ struct NativeBootstrap {
         let helper = root.appendingPathComponent("Jiji Calendar.app", isDirectory: true)
         try fm.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         if !fm.fileExists(atPath: marker.path) { try migrate(from: legacy.appendingPathComponent("Jiji-data"), to: data) }
-        if (try? String(contentsOf: marker, encoding: .utf8)) != version || !fm.fileExists(atPath: lib.path) || !fm.fileExists(atPath: helper.path) {
+        let installedVersion = try? String(contentsOf: marker, encoding: .utf8)
+        let supportReady = fm.fileExists(atPath: lib.appendingPathComponent("layout.jsx").path)
+            && fm.fileExists(atPath: helper.appendingPathComponent("Contents/MacOS/JijiCalendar").path)
+        // v1.0.1 changes only the native host; keep the working helper and its
+        // signature rather than needlessly reinstalling it or disrupting access.
+        if installedVersion == "1.0.0", version == "1.0.1", supportReady {
+            try version.write(to: marker, atomically: true, encoding: .utf8)
+            return
+        }
+        if installedVersion != version || !supportReady {
             try fm.createDirectory(at: lib.deletingLastPathComponent(), withIntermediateDirectories: true)
             let stage = root.appendingPathComponent(".install-" + UUID().uuidString)
             try fm.createDirectory(at: stage, withIntermediateDirectories: true)

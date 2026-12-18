@@ -17,10 +17,19 @@ struct Bridge: Codable {
 
 final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let desktop = DesktopHost()
+    private var instanceLock: InstanceLock?
+    private var legacyBlocked = false
+    private var legacyStatus: NSMenuItem!
+    private var switchLegacyItem: NSMenuItem!
+    private var legacyObservers: [NSObjectProtocol] = []
+    private var legacyTimer: Timer?
+    private var switchingLegacy = false
+    private var desktopActions: [NSMenuItem] = []
     private var interactionItem: NSMenuItem!
     private var item: NSStatusItem!
     private var timer: Timer?
     private var command: MenuCommand?
+    private var publishedBridge = false
     private var hideLauncher = true
     private var visibilityItem: NSMenuItem!
     private var loginItem: NSMenuItem!
@@ -42,7 +51,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var displayAuto: Bool { UserDefaults.standard.bool(forKey: "autoDisplayProfiles") }
     private var displayArchiveURL: URL { root.appendingPathComponent("Jiji-data/display-profiles.json") }
 
-    private var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0" }
+    private var currentVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.1" }
     private var updateRepo: String { UserDefaults.standard.string(forKey: "updateRepo") ?? "" }
     private var autoCheck: Bool { UserDefaults.standard.object(forKey: "autoCheckUpdates") as? Bool ?? true }
     private var helper: URL { Bundle.main.bundleURL.appendingPathComponent("Contents/Resources/updater.py") }
@@ -53,6 +62,29 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
+        do {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        } catch { alert("Jiji Desktop 초기 설정 실패", error.localizedDescription); NSApp.terminate(nil); return }
+        guard let lock = InstanceLock(url: root.appendingPathComponent("native-instance.lock")) else {
+            let others = NSRunningApplication.runningApplications(withBundleIdentifier: "com.jijidesktop.native")
+            if !others.contains(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier && !$0.isTerminated }) {
+                alert("Jiji Desktop 실행 실패", "중복 실행 방지 잠금을 열지 못했습니다. 실행 중인 앱을 종료한 뒤 다시 시도하세요.")
+            }
+            NSApp.terminate(nil); return
+        }
+        instanceLock = lock
+        // Check older builds that do not yet participate in the lock.
+        let others = NSRunningApplication.runningApplications(withBundleIdentifier: "com.jijidesktop.native")
+        if others.contains(where: { other in
+            guard other.processIdentifier != ProcessInfo.processInfo.processIdentifier, !other.isTerminated,
+                  let url = other.bundleURL,
+                  let version = Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+            else { return false }
+            return version == "1.0.0"
+        }) {
+            alert("이전 Jiji Desktop이 실행 중입니다", "v1.0.0 앱을 종료하고 다시 실행하세요.")
+            NSApp.terminate(nil); return
+        }
         do {
             try NativeBootstrap.prepare(root: root, legacy: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Übersicht"), resources: Bundle.main.resourceURL!, version: currentVersion)
         } catch { alert("Jiji Desktop 초기 설정 실패", error.localizedDescription); NSApp.terminate(nil); return }
@@ -72,10 +104,15 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         warningItem.isEnabled = false
         warningItem.isHidden = true
         menu.addItem(warningItem)
+        legacyStatus = NSMenuItem(title: "중복 실행 확인 중…", action: nil, keyEquivalent: "")
+        legacyStatus.isEnabled = false
+        menu.addItem(legacyStatus)
+        switchLegacyItem = add(menu, "기존 위젯 종료 후 전환…", #selector(switchFromLegacy), symbol: "arrow.left.arrow.right")
+        add(menu, "로그인 항목 관리…", #selector(openLoginSettings), symbol: "gearshape")
         menu.addItem(.separator())
-        add(menu, "위젯 설정 열기", #selector(settings), symbol: "slider.horizontal.3")
-        add(menu, "배치 편집 시작", #selector(edit), symbol: "arrow.up.and.down.and.arrow.left.and.right")
-        add(menu, "배치 편집 완료", #selector(done), symbol: "checkmark")
+        desktopActions.append(add(menu, "위젯 설정 열기", #selector(settings), symbol: "slider.horizontal.3"))
+        desktopActions.append(add(menu, "배치 편집 시작", #selector(edit), symbol: "arrow.up.and.down.and.arrow.left.and.arrow.right"))
+        desktopActions.append(add(menu, "배치 편집 완료", #selector(done), symbol: "checkmark"))
         menu.addItem(.separator())
         let presets = NSMenuItem(title: "작업 모드 전환", action: nil, keyEquivalent: "")
         let presetMenu = NSMenu(); presetMenu.autoenablesItems = false
@@ -95,7 +132,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         add(presetMenu, "전환 직전 배치 복원", #selector(undoPreset), symbol: "arrow.uturn.backward")
         presetMenu.addItem(.separator())
         add(presetMenu, "프리셋 파일 위치 열기", #selector(openPresetFolder), symbol: "folder")
-        presets.submenu = presetMenu; menu.addItem(presets)
+        presets.submenu = presetMenu; menu.addItem(presets); desktopActions.append(presets)
         presetStatusItem = NSMenuItem(title: "프리셋 상태", action: nil, keyEquivalent: "")
         presetStatusItem.isEnabled = false; presetStatusItem.isHidden = true; menu.addItem(presetStatusItem)
         menu.addItem(.separator())
@@ -112,8 +149,11 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         loginItem = add(menu, "로그인 시 메뉴바 자동 실행", #selector(toggleLogin))
         add(menu, "위젯 폴더 열기", #selector(openFolder), symbol: "folder")
         interactionItem = add(menu, "위젯 클릭 모드", #selector(toggleInteraction), symbol: "cursorarrow")
-        add(menu, "다른 모니터로 이동", #selector(nextScreen), symbol: "display")
-        add(menu, "위젯 다시 불러오기", #selector(openEngine), symbol: "arrow.clockwise")
+        desktopActions.append(add(menu, "다른 모니터로 이동", #selector(nextScreen), symbol: "display"))
+        desktopActions.append(add(menu, "위젯 다시 불러오기", #selector(openEngine), symbol: "arrow.clockwise"))
+        desktopActions.append(interactionItem)
+        desktopActions.append(displaySaveItem)
+        desktopActions.append(displayAutoItem)
         menu.addItem(.separator())
         let updates = NSMenuItem(title: "소프트웨어 업데이트", action: nil, keyEquivalent: "")
         let updateMenu = NSMenu(); updateMenu.autoenablesItems = false
@@ -131,7 +171,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         add(menu, "Jiji Desktop 종료", #selector(quit), key: "q")
         item.menu = menu
-        desktop.show()
+        startLegacyMonitor()
         publish()
         let t = Timer(timeInterval: 4, repeats: true) { [weak self] _ in self?.publish(); self?.observeDisplays() }
         RunLoop.main.add(t, forMode: .common)
@@ -145,6 +185,82 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         observeDisplays()
         if autoCheck && !updateRepo.isEmpty { checkUpdate() }
     }
+
+    private func legacyApps() -> [NSRunningApplication] {
+        NSWorkspace.shared.runningApplications.filter { app in
+            guard !app.isTerminated,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  app.bundleIdentifier != "com.jijidesktop.native" else { return false }
+            let names = [app.localizedName, app.bundleURL?.deletingPathExtension().lastPathComponent, app.executableURL?.lastPathComponent].compactMap { $0 }
+            return LegacyIdentity.matches(bundleIdentifier: app.bundleIdentifier, names: names)
+        }
+    }
+    private func startLegacyMonitor() {
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification, NSWorkspace.didWakeNotification] {
+            legacyObservers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in self?.reconcileLegacy() })
+        }
+        // Fallback also handles login order and launch/termination notification races.
+        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.reconcileLegacy() }
+        RunLoop.main.add(t, forMode: .common)
+        legacyTimer = t
+        reconcileLegacy()
+        if legacyBlocked {
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.legacyBlocked else { return }
+                self.switchFromLegacy()
+            }
+        }
+    }
+    private func reconcileLegacy() {
+        let apps = legacyApps()
+        let blocked = !apps.isEmpty
+        if blocked != legacyBlocked {
+            legacyBlocked = blocked
+            // Don't replay an old menu command when switching engines.
+            command = nil
+            displayCandidate = nil
+            desktop.setSuspended(blocked)
+            publish()
+        }
+        if !blocked { desktop.showIfNeeded() }
+        legacyStatus.title = blocked ? "기존 위젯 실행 중 · Jiji 표시 일시 중지" : "중복 실행 없음 · 네이티브 모드"
+        switchLegacyItem.isEnabled = blocked && !switchingLegacy
+        for action in desktopActions { action.isEnabled = !blocked }
+        if blocked { item.button?.toolTip = "Jiji Desktop · 이전 위젯과의 중복 표시 방지 중" }
+        else { refreshUpdateUI() }
+    }
+    @objc private func switchFromLegacy() {
+        reconcileLegacy()
+        guard legacyBlocked, !switchingLegacy else { return }
+        switchingLegacy = true
+        switchLegacyItem.isEnabled = false
+        defer { switchingLegacy = false; reconcileLegacy() }
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "기존 위젯 앱이 실행 중입니다"
+        alert.informativeText = "중복 표시를 방지하기 위해 새 Jiji 위젯을 잠시 숨겼습니다. Übersicht와 이전 Jiji Menu를 종료하면 자동으로 새 위젯이 표시됩니다. 다른 Übersicht 위젯도 함께 종료될 수 있지만 파일과 설정은 삭제하지 않습니다."
+        alert.addButton(withTitle: "기존 앱 종료 후 전환")
+        alert.addButton(withTitle: "기존 앱 유지")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        // Graceful application termination; never force-quit or delete the legacy setup.
+        let apps = legacyApps()
+        func isMenu(_ app: NSRunningApplication) -> Bool {
+            let name = app.executableURL?.lastPathComponent ?? app.localizedName ?? ""
+            return name.lowercased().replacingOccurrences(of: " ", with: "") == "jijimenu"
+        }
+        // Request the previous menu's termination before the rendering engine.
+        for app in apps.filter({ isMenu($0) }) { _ = app.terminate() }
+        for app in apps.filter({ !isMenu($0) }) { _ = app.terminate() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            guard let self = self else { return }
+            self.reconcileLegacy()
+            if self.legacyBlocked {
+                self.alert("기존 앱이 아직 실행 중입니다", "기존 앱 메뉴에서 종료해 주세요. 로그인 항목에서 Übersicht 및 Jiji Menu를 끄면 재실행을 방지할 수 있습니다. 새 위젯은 중복 표시하지 않습니다.")
+            }
+        }
+    }
+    @objc private func openLoginSettings() { SMAppService.openSystemSettingsLoginItems() }
 
     @discardableResult private func add(_ menu: NSMenu, _ title: String, _ action: Selector, symbol: String? = nil, key: String = "") -> NSMenuItem {
         let entry = NSMenuItem(title: title, action: action, keyEquivalent: key)
@@ -177,10 +293,13 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try FileManager.default.createDirectory(at: bridgeURL.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
             let payload = Bridge(heartbeat: now, hideLauncher: hideLauncher, command: command)
             try JSONEncoder().encode(payload).write(to: bridgeURL, options: .atomic)
+            publishedBridge = true
             lastError = nil
         } catch { lastError = error.localizedDescription }
     }
     private func send(_ action: String) {
+        reconcileLegacy()
+        guard !legacyBlocked else { return }
         command = MenuCommand(id: UUID().uuidString, action: action, at: now)
         publish()
         if let error = lastError { alert("위젯에 연결하지 못했습니다.", error); return }
@@ -213,6 +332,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     func menuWillOpen(_ menu: NSMenu) {
         refreshDisplayUI()
+        reconcileLegacy()
         interactionItem.state = desktop.interacting ? .on : .off
         visibilityItem.state = hideLauncher ? .off : .on
         warningItem.isHidden = lastError == nil
@@ -273,7 +393,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func refreshDisplayUI() {
         displayAutoItem.state = displayAuto ? .on : .off
         guard let e = environment() else { displayStatus.title = "화면 확인 대기"; displaySaveItem.isEnabled = false; return }
-        displaySaveItem.isEnabled = true
+        displaySaveItem.isEnabled = !legacyBlocked
         let label = e.mode == "work" ? "외부 모니터" : "맥북 단독"
         displayStatus.title = label + " · \(e.count)개 화면" + (savedDisplayKey() == e.key ? " · 저장됨" : " · 미전환")
     }
@@ -281,7 +401,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func observeDisplays() {
         guard displayStatus != nil else { return }
         refreshDisplayUI()
-        guard displayAuto, let e = environment() else { displayCandidate = nil; return }
+        guard !legacyBlocked, displayAuto, let e = environment() else { displayCandidate = nil; return }
         if displayCandidate != e.key {
             displayCandidate = e.key; candidateSince = Date()
             if let c = command, c.action.hasPrefix("display-switch-"), !c.action.hasSuffix(e.key) { command = nil; publish() }
@@ -324,7 +444,7 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updateInstall.title = available ? "v" + version + " 릴리스 열기…" : "릴리스에서 다운로드…"
         updateStatus.title = checkingUpdate ? "업데이트 확인 중…" : String((updateResult?["message"] as? String ?? (updateRepo.isEmpty ? "저장소를 등록해 주세요" : "v" + currentVersion + " · 확인 대기")).prefix(100))
         item.button?.title = available ? "↑" : ""
-        item.button?.toolTip = available ? "Jiji Desktop · 새 버전 v" + version : "Jiji Desktop · 위젯 관리"
+        item.button?.toolTip = legacyBlocked ? "Jiji Desktop · 이전 위젯과의 중복 표시 방지 중" : (available ? "Jiji Desktop · 새 버전 v" + version : "Jiji Desktop · 위젯 관리")
     }
     @objc private func configureRepo() {
         NSApp.activate(ignoringOtherApps: true)
@@ -393,7 +513,10 @@ final class JijiMenu: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
         updateTimer?.invalidate()
-        try? FileManager.default.removeItem(at: bridgeURL)
+        legacyTimer?.invalidate()
+        for observer in legacyObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
+        if publishedBridge { try? FileManager.default.removeItem(at: bridgeURL) }
+        instanceLock = nil
     }
 }
 

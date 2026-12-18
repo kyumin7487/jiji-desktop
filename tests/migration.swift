@@ -1,0 +1,36 @@
+import Foundation
+@main struct Test {
+ static func main() throws {
+  let fm=FileManager.default, dir=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  defer {try? fm.removeItem(at:dir)}
+  let old=dir.appendingPathComponent("old"),new=dir.appendingPathComponent("new")
+  try fm.createDirectory(at:old,withIntermediateDirectories:true)
+  try Data("[1]".utf8).write(to:old.appendingPathComponent("tasks.json"))
+  try Data("bad".utf8).write(to:old.appendingPathComponent("preferences.json"))
+  try Data("secret".utf8).write(to:old.appendingPathComponent("menu-bridge.json"))
+  try NativeBootstrap.migrate(from:old,to:new)
+  precondition(fm.fileExists(atPath:new.appendingPathComponent("tasks.json").path))
+  precondition(!fm.fileExists(atPath:new.appendingPathComponent("preferences.json").path))
+  precondition(!fm.fileExists(atPath:new.appendingPathComponent("menu-bridge.json").path))
+  try Data("[2]".utf8).write(to:new.appendingPathComponent("tasks.json"))
+  try NativeBootstrap.migrate(from:old,to:new)
+  let current=try Data(contentsOf:new.appendingPathComponent("tasks.json")), original=try Data(contentsOf:old.appendingPathComponent("tasks.json"))
+  precondition(current==Data("[2]".utf8) && original==Data("[1]".utf8))
+  let root=dir.appendingPathComponent("native")
+  let lib=root.appendingPathComponent("widgets/Jiji.widget/lib")
+  let helper=root.appendingPathComponent("Jiji Calendar.app/Contents/MacOS")
+  try fm.createDirectory(at:lib,withIntermediateDirectories:true)
+  try fm.createDirectory(at:helper,withIntermediateDirectories:true)
+  try Data("keep".utf8).write(to:lib.appendingPathComponent("layout.jsx"))
+  try Data("helper".utf8).write(to:helper.appendingPathComponent("JijiCalendar"))
+  try "1.0.0".write(to:root.appendingPathComponent("native-version.txt"),atomically:true,encoding:.utf8)
+  try fm.createDirectory(at:root.appendingPathComponent("Jiji-data"),withIntermediateDirectories:true)
+  let tasks=root.appendingPathComponent("Jiji-data/tasks.json")
+  try Data("[2]".utf8).write(to:tasks)
+  try NativeBootstrap.prepare(root:root,legacy:old,resources:dir.appendingPathComponent("missing"),version:"1.0.1")
+  precondition(try! Data(contentsOf:tasks)==Data("[2]".utf8))
+  precondition(try! Data(contentsOf:helper.appendingPathComponent("JijiCalendar"))==Data("helper".utf8))
+  precondition(try! String(contentsOf:root.appendingPathComponent("native-version.txt"),encoding:.utf8)=="1.0.1")
+  print("migration: preserve source, skip invalid/transient files, no overwrite; v1.0.0 -> v1.0.1 preserves helper and tasks PASS")
+ }
+}

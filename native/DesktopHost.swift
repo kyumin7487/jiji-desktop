@@ -15,8 +15,27 @@ final class DesktopHost: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
     private let queue = OperationQueue()
     private let page = Bundle.main.resourceURL!.appendingPathComponent("Web/index.html")
     private(set) var interacting = false
+    private var suspended = false
     override init() { super.init(); queue.maxConcurrentOperationCount = 4; queue.qualityOfService = .utility }
+    func showIfNeeded() {
+        guard !suspended, window?.isVisible != true else { return }
+        show()
+    }
+    func setSuspended(_ value: Bool) {
+        guard suspended != value else { return }
+        suspended = value
+        if value {
+            interacting = false
+            window?.ignoresMouseEvents = true
+            window?.resignKey()
+            window?.orderOut(nil)
+        } else {
+            setInteraction(false)
+            showIfNeeded()
+        }
+    }
     func show() {
+        guard !suspended else { return }
         if let window = window { window.orderFrontRegardless(); return }
         guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
         screenID = number(screen)
@@ -43,12 +62,14 @@ final class DesktopHost: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         screenID = number(screen); w.setFrame(screen.frame, display: true)
     }
     func nextScreen() {
+        guard !suspended else { return }
         let screens = NSScreen.screens; guard !screens.isEmpty else { return }
         let i = screens.firstIndex(where: { number($0) == screenID }) ?? 0
         let next = screens[(i+1)%screens.count]; screenID = number(next)
         window?.setFrame(next.frame, display: true)
     }
     func setInteraction(_ value: Bool) {
+        guard !suspended else { return }
         interacting = value
         guard let w = window else { return }
         w.ignoresMouseEvents = !value
@@ -57,7 +78,7 @@ final class DesktopHost: NSObject, WKNavigationDelegate, WKScriptMessageHandlerW
         if value { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) }
         else { w.resignKey(); w.orderFrontRegardless() }
     }
-    func refresh() { web?.reload() }
+    func refresh() { if !suspended { web?.reload() } }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = navigationAction.request.url, url.isFileURL, url.standardizedFileURL == page.standardizedFileURL, navigationAction.targetFrame?.isMainFrame == true else { decisionHandler(.cancel); return }
         decisionHandler(.allow)
